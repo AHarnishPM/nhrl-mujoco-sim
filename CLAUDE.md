@@ -517,6 +517,19 @@ one-sided drive in the CAD. Aaron was exporting it from Fusion web.
   - **PVP** (Our logic = Manual and Opponent driver = You): ours = WASD, Left Shift, Q/E;
     opponent = arrows, Right Shift, `,`/`.`.
   - Shift keys are sent as `shiftleft` / `shiftright` (from `e.code`).
+- **RC transmitters** (FS-i6X via USB / FS-SM100, X-Lite S/Pro as an OpenTX USB joystick):
+  - Read in `index.html` with the browser Gamepad API (poll every 20 ms).
+  - Mapping: per robot slot, arcade (thr + steering, steering + = right) or tank / radio-mixed
+    (left + right), plus an optional weapon lever.
+  - Presets assume AETR channel order. Learn picks the axis and sign by watching what moves.
+    Calibration stores per-controller min/centre/max.
+  - Saved in localStorage `nhrlSimPads`.
+  - `POST /pad {h: {l, r, w}, o: …}` → `Sim.set_pad()`. `w` writes `hWpn`/`oWpn` directly.
+  - The pad overrides the keyboard while fresh. It fails safe to (0, 0) after 0.3 s without
+    updates and hands back to the keyboard after 5 s.
+  - Snapshot `pad: {h, o}` = currently driving. The weapon channel also works while the AI drives
+    our robot.
+  - Tested headless with a fake gamepad (Playwright + Chrome), not yet with a real radio.
 - **3D view:**
   - Reads `/scene` once per model version. `/mesh/<id>` sends binary vertex/face data straight from
     the compiled MuJoCo model.

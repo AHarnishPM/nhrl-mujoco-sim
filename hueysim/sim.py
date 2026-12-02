@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import random
+import time
 
 import mujoco
 import numpy as np
@@ -50,6 +51,7 @@ class Sim:
         self.t = 0.0
         self.stats = new_stats()
         self.keys: set[str] = set()
+        self.pad: dict = {"h": None, "o": None}    # analog drive from a USB RC transmitter: (left, right, wall time)
         self.events: list[dict] = []
         self._built_sig = None
         self._live_sig = None
@@ -423,6 +425,23 @@ class Sim:
         if self.P["mode"] != "manual":
             self.cmd = self.ram.ram_ram(self.bots, self.P["recovery"], self.P["fps"], self.t)
 
+    PAD_TIMEOUT = 0.3    # s of wall time without a controller update -> that robot stops
+
+    def set_pad(self, slot: str, left: float, right: float):
+        self.pad[slot] = (max(-1.0, min(1.0, float(left))), max(-1.0, min(1.0, float(right))), time.monotonic())
+
+    def pad_command(self, slot: str):
+        """(left, right) from a controller on this slot, (0, 0) if it went quiet, None if there is none."""
+        p = self.pad.get(slot)
+        if p is None:
+            return None
+        if time.monotonic() - p[2] > self.PAD_TIMEOUT:
+            if time.monotonic() - p[2] > 5.0:
+                self.pad[slot] = None            # unplugged / panel closed: hand back to the keyboard
+                return None
+            return 0.0, 0.0                      # failsafe: stop, like a receiver losing signal
+        return p[0], p[1]
+
     def pvp(self) -> bool:
         return self.P["mode"] == "manual" and self.P["opp"] == "keyboard"
 
@@ -443,11 +462,13 @@ class Sim:
             if self.t >= self.next_ctrl:
                 self.next_ctrl += 1.0 / P["fps"]
                 self._control_tick()
-            if P["mode"] == "manual":       # you drive our robot: WASD (+ arrows unless the opponent is also on keys)
-                l, r = keyboard_command(self.keys, "wasd" if self.pvp() else "both", "shiftleft" if self.pvp() else "shift")
+            if P["mode"] == "manual":       # you drive our robot: controller, else WASD (+ arrows unless the opponent is also on keys)
+                l, r = self.pad_command("h") or keyboard_command(self.keys, "wasd" if self.pvp() else "both",
+                                                                  "shiftleft" if self.pvp() else "shift")
                 self.cmd = {"left": l, "right": r, "speed": (l + r) / 2, "turn": (r - l) / 2}
             if P["opp"] == "keyboard":
-                self.opp_cmd = keyboard_command(self.keys, "arrows" if self.pvp() else "both", "shiftright" if self.pvp() else "shift")
+                self.opp_cmd = self.pad_command("o") or keyboard_command(self.keys, "arrows" if self.pvp() else "both",
+                                                                          "shiftright" if self.pvp() else "shift")
             else:
                 self.opp_cmd = self.brain.command(P["opp"], self.t, self.H, self.O, self.sample_at, self.keys)
             self._apply_ctrl()
@@ -491,6 +512,7 @@ class Sim:
             "events": self.events, "stats": self.stats,
             "cal": {"speed": self.P["calSpeed"], "spin": self.P["calSpin"]},
             "roundEvents": self.round_events, "roundOver": self.round_over, "pvp": self.pvp(),
+            "pad": {k: v is not None and time.monotonic() - v[2] <= self.PAD_TIMEOUT for k, v in self.pad.items()},
             "modelVersion": self.model_version, "arenaFt": 2 * ARENA_HALF / M.FT,
             "floor": "/floor/" + M.ARENAS[self.P["arena"]]["texture"],
             "geom": {"px": PX_PER_M, "H": self._draw_geom(self.hspec), "O": self._draw_geom(self.ospec)},

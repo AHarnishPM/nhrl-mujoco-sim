@@ -34,6 +34,14 @@
   tr.active td{color:#ffd479}
   #toast{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);background:#000c;padding:6px 12px;border-radius:4px;display:none}
   #conn{position:absolute;top:10px;left:14px;color:#ff8080;display:none}
+  .padslot{border:1px solid #2c2f36;border-radius:4px;padding:6px 8px;margin:6px 0;background:#171a1f}
+  .padslot .title{display:flex;justify-content:space-between;margin-bottom:3px}
+  .padslot .on{color:#7ee08a}.padslot .off{color:#99a0ad}
+  .prow{display:grid;grid-template-columns:92px 54px 40px 50px 1fr;align-items:center;gap:5px;margin:3px 0}
+  .prow select{min-width:0}
+  .bar{height:8px;background:#0f1115;border:1px solid #333;border-radius:2px;position:relative;overflow:hidden}
+  .bar i{position:absolute;top:0;bottom:0;background:#5b86c4}
+  .axes{display:grid;grid-template-columns:repeat(4,1fr);gap:3px 6px;margin-top:4px;font-size:10px;color:#99a0ad}
 </style>
 </head>
 <body>
@@ -56,6 +64,12 @@
   <div id="hud">connecting…</div>
   <h2>Stats (per mode)</h2>
   <table id="stats"></table>
+  <h2>Controllers (USB RC transmitters)</h2>
+  <div class="help">FlySky FS-i6X (its USB cable or an FS-SM100 dongle in the trainer port) or FrSky X-Lite S/Pro
+  (USB-C, pick <b>USB Joystick (HID)</b> on the radio). Plug in, then <b>move a stick</b>: browsers only list a controller
+  after it sends input. Presets are starting points: press <b>Learn</b> once for each control. If the controller stops
+  sending, that robot stops (like a receiver failsafe).</div>
+  <div id="pads"></div>
   <div id="controls"></div>
 </div>
 <script type="module">
@@ -369,6 +383,241 @@ function update3d(st) {
   }
 }
 
+
+// ------------------------------------------------------------------ RC transmitters (browser Gamepad API)
+// A USB RC transmitter shows up as a HID joystick: one axis per channel, -1..1. FS-i6X (USB / FS-SM100) and
+// OpenTX/EdgeTX radios (X-Lite) both send AETR order: CH1 aileron = right stick X, CH2 elevator = right stick Y,
+// CH3 throttle = left stick Y, CH4 rudder = left stick X, CH5+ = switches / knobs. Axis order and direction differ
+// by OS and radio model, hence Learn.
+const PAD_PRESETS = {
+  fsi6x: { label: 'FlySky FS-i6X: sticks', mix: 'arcade', thr: { axis: 1, inv: false }, str: { axis: 0, inv: false },
+           left: { axis: 1, inv: false }, right: { axis: 2, inv: false }, wpn: { axis: 2, inv: false }, useWpn: true },
+  xlite: { label: 'FrSky X-Lite S/Pro: sticks', mix: 'arcade', thr: { axis: 1, inv: false }, str: { axis: 0, inv: false },
+           left: { axis: 1, inv: false }, right: { axis: 2, inv: false }, wpn: { axis: 2, inv: false }, useWpn: true },
+  xlite_mixed: { label: 'FrSky X-Lite: radio mixes drive (CH1 left, CH2 right, CH3 weapon)', mix: 'tank',
+           thr: { axis: 1, inv: false }, str: { axis: 0, inv: false }, left: { axis: 0, inv: false }, right: { axis: 1, inv: false },
+           wpn: { axis: 2, inv: false }, useWpn: true },
+};
+const CH_NAMES = { thr: 'Drive (fwd/back)', str: 'Steering', left: 'Left drive', right: 'Right drive', wpn: 'Weapon' };
+const LEARN_MSG = {
+  thr: 'Learn: hold the drive stick FORWARD now (3 s)…', str: 'Learn: hold the steering stick RIGHT now (3 s)…',
+  left: 'Learn: push the LEFT-side drive FORWARD now (3 s)…', right: 'Learn: push the RIGHT-side drive FORWARD now (3 s)…',
+  wpn: 'Learn: with the weapon control at OFF, move it to FULL now (3 s)…',
+};
+const SLOT_NAMES = { h: 'Our robot', o: 'Opponent' };
+const PADCFG_KEY = 'nhrlSimPads';
+const clone = o => JSON.parse(JSON.stringify(o));
+const clamp1 = v => Math.max(-1, Math.min(1, v));
+function slotFromPreset(name, keep = {}) { return { id: keep.id || '', preset: name, dead: keep.dead ?? 0.05, ...clone(PAD_PRESETS[name]) }; }
+function loadPadCfg() {
+  try { const c = JSON.parse(localStorage.getItem(PADCFG_KEY)); if (c && c.h && c.o && c.cal) return c; } catch (e) { /* storage blocked */ }
+  return { h: slotFromPreset('fsi6x'), o: slotFromPreset('xlite'), cal: {} };
+}
+const padCfg = loadPadCfg();
+function savePadCfg() { try { localStorage.setItem(PADCFG_KEY, JSON.stringify(padCfg)); } catch (e) { /* in-memory only */ } }
+const allPads = () => [...(navigator.getGamepads ? navigator.getGamepads() : [])].filter(Boolean);
+const padKey = gp => gp.index + ':' + gp.id;
+function findPad(key) {
+  if (!key) return null;
+  const ps = allPads(), id = key.slice(key.indexOf(':') + 1);
+  return ps.find(g => padKey(g) === key) || ps.find(g => g.id === id) || null;
+}
+function axisVal(gp, a, kind) {           // kind 'stick' (self-centring) or 'lever' (throttle stick, knob, switch)
+  let v = gp.axes[a] ?? 0;
+  const c = padCfg.cal[gp.id];
+  if (c && c.max[a] - c.min[a] > 0.2) {
+    if (kind === 'lever') v = 2 * (v - c.min[a]) / (c.max[a] - c.min[a]) - 1;
+    else v = v >= c.ctr[a] ? (v - c.ctr[a]) / Math.max(1e-3, c.max[a] - c.ctr[a]) : (v - c.ctr[a]) / Math.max(1e-3, c.ctr[a] - c.min[a]);
+  }
+  return clamp1(v);
+}
+function chan(gp, ch, kind) {
+  if (!ch || ch.axis == null || ch.axis < 0 || ch.axis >= gp.axes.length) return 0;
+  const v = axisVal(gp, ch.axis, kind); return ch.inv ? -v : v;
+}
+const dz = (v, d) => Math.abs(v) <= d ? 0 : Math.sign(v) * (Math.abs(v) - d) / (1 - d);
+function padDrive(slot, gp) {
+  const c = padCfg[slot];
+  let l, r;
+  if (c.mix === 'tank') { l = dz(chan(gp, c.left, 'stick'), c.dead); r = dz(chan(gp, c.right, 'stick'), c.dead); }
+  else {                                 // arcade, same as ram_helper.mix_speed_turn (steering + = right)
+    const s = dz(chan(gp, c.thr, 'stick'), c.dead), t = dz(chan(gp, c.str, 'stick'), c.dead);
+    l = s + t; r = s - t;
+  }
+  let w = null;
+  if (c.useWpn && c.wpn && c.wpn.axis != null && c.wpn.axis >= 0) { w = (chan(gp, c.wpn, 'lever') + 1) / 2; w = w < 0.03 ? 0 : Math.min(1, Math.round(w * 100) / 100); }
+  return { l: clamp1(l), r: clamp1(r), w };
+}
+function assignPad(slot, key) {
+  padCfg[slot].id = key; savePadCfg();
+  if (key && slot === 'h' && P.mode !== 'manual') { setParam('mode', 'manual'); inputs.mode && inputs.mode.set('manual'); toast('Our logic → Manual: the controller drives our robot'); }
+  if (key && slot === 'o' && P.opp !== 'keyboard') { setParam('opp', 'keyboard'); inputs.opp && inputs.opp.set('keyboard'); toast('Opponent driver → You: the controller drives the opponent'); }
+  renderPads();
+}
+let learn = null, calib = null;
+function startLearn(slot, ch) {
+  const gp = findPad(padCfg[slot].id); if (!gp) { toast('Pick a controller for this robot first'); return; }
+  learn = { slot, ch, base: gp.axes.map((_, a) => axisVal(gp, a, 'stick')), dev: gp.axes.map(() => 0), until: performance.now() + 3000 };
+  toast(LEARN_MSG[ch]);
+}
+function startCal(slot) {
+  const gp = findPad(padCfg[slot].id); if (!gp) { toast('Pick a controller for this robot first'); return; }
+  calib = { slot, id: gp.id, n: 0, sum: gp.axes.map(() => 0), min: [...gp.axes], max: [...gp.axes], t0: performance.now() };
+  toast('Calibrate: sticks centred and weapon off… then move every stick, knob and switch to both ends (6 s)');
+}
+function padTick() {
+  const now = performance.now();
+  if (learn) {
+    const gp = findPad(padCfg[learn.slot].id);
+    if (!gp) learn = null;
+    else {
+      gp.axes.forEach((_, a) => { const d = axisVal(gp, a, 'stick') - learn.base[a]; if (Math.abs(d) > Math.abs(learn.dev[a])) learn.dev[a] = d; });
+      if (now >= learn.until) {
+        let best = 0; learn.dev.forEach((d, a) => { if (Math.abs(d) > Math.abs(learn.dev[best])) best = a; });
+        if (Math.abs(learn.dev[best] || 0) < 0.3) toast('Nothing moved enough: try Learn again');
+        else {
+          padCfg[learn.slot][learn.ch] = { axis: best, inv: learn.dev[best] < 0 };
+          savePadCfg(); toast(`${CH_NAMES[learn.ch]} = axis ${best}${learn.dev[best] < 0 ? ' (reversed)' : ''}`);
+        }
+        learn = null; renderPads();
+      }
+    }
+  }
+  if (calib) {
+    const gp = allPads().find(g => g.id === calib.id);
+    if (!gp) calib = null;
+    else {
+      const el = now - calib.t0;
+      gp.axes.forEach((v, a) => {
+        if (el < 600) calib.sum[a] += v;
+        calib.min[a] = Math.min(calib.min[a], v); calib.max[a] = Math.max(calib.max[a], v);
+      });
+      if (el < 600) calib.n++;
+      if (el > 6000) {
+        padCfg.cal[calib.id] = { ctr: calib.sum.map(s => s / Math.max(1, calib.n)), min: calib.min, max: calib.max };
+        savePadCfg(); toast('Controller calibrated'); calib = null; renderPads();
+      }
+    }
+  }
+  const body = {};
+  for (const slot of ['h', 'o']) {
+    const gp = findPad(padCfg[slot].id);
+    padLive[slot] = gp ? padDrive(slot, gp) : null;
+    if (!gp || learn || calib) continue;               // robots hold still (failsafe) while learning / calibrating
+    body[slot] = padLive[slot];
+    if (padLive[slot].w !== null) P[slot + 'Wpn'] = padLive[slot].w;
+  }
+  if (Object.keys(body).length && !padTick.busy) {
+    padTick.busy = true; post('/pad', body).catch(() => {}).finally(() => { padTick.busy = false; });
+  }
+  if (now - (padTick.ui || 0) > 100) { padTick.ui = now; renderPadLive(); }
+}
+const padLive = { h: null, o: null }, padEls = { h: {}, o: {} };
+function bar(el, v, centred) {
+  const i = el.firstChild;
+  if (centred) { const x = Math.max(-1, Math.min(1, v)); i.style.left = (50 + Math.min(0, x) * 50) + '%'; i.style.width = Math.abs(x) * 50 + '%'; }
+  else { i.style.left = '0'; i.style.width = Math.max(0, Math.min(1, v)) * 100 + '%'; }
+}
+function renderPads() {
+  const root = document.getElementById('pads'); if (!root) return;
+  root.innerHTML = '';
+  const ps = allPads();
+  for (const slot of ['h', 'o']) {
+    const c = padCfg[slot], gp = findPad(c.id), els = padEls[slot] = {};
+    const box = document.createElement('div'); box.className = 'padslot';
+    box.innerHTML = `<div class="title"><b>${SLOT_NAMES[slot]}</b><span class="st"></span></div>`;
+    els.st = box.querySelector('.st');
+    const mkSel = (label, opts, val, on) => {
+      const row = document.createElement('div'); row.className = 'row sel';
+      const s = document.createElement('select');
+      for (const [v, t] of opts) { const o = document.createElement('option'); o.value = v; o.textContent = t; s.appendChild(o); }
+      s.value = val; s.onchange = () => { on(s.value); s.blur(); };
+      row.append(Object.assign(document.createElement('span'), { textContent: label }), s); box.appendChild(row); return s;
+    };
+    const padOpts = [['', 'None (keyboard)'], ...ps.map(g => [padKey(g), `#${g.index} ${g.id.slice(0, 48)}`])];
+    if (c.id && !gp) padOpts.push([c.id, `${c.id.slice(c.id.indexOf(':') + 1, 48)} (not connected)`]);
+    mkSel('Controller', padOpts, c.id, v => assignPad(slot, v));
+    mkSel('Preset', [...Object.entries(PAD_PRESETS).map(([k, p]) => [k, p.label]), ['custom', 'Custom (learned)']], c.preset,
+      v => { if (v !== 'custom') { padCfg[slot] = slotFromPreset(v, c); savePadCfg(); renderPads(); } });
+    mkSel('Drive mixing', [['arcade', 'Arcade: one stick drives, one steers'], ['tank', 'Tank / mixed on the radio: left + right channels']], c.mix,
+      v => { c.mix = v; savePadCfg(); renderPads(); });
+    const nAx = Math.max(gp ? gp.axes.length : 8, 4);
+    const chRow = (ch, kind) => {
+      const row = document.createElement('div'); row.className = 'prow';
+      const ax = document.createElement('select');
+      for (let a = -1; a < nAx; a++) { const o = document.createElement('option'); o.value = a; o.textContent = a < 0 ? '–' : 'axis ' + a; ax.appendChild(o); }
+      ax.value = c[ch] && c[ch].axis != null ? c[ch].axis : -1;
+      ax.onchange = () => { c[ch] = { axis: Number(ax.value), inv: !!(c[ch] && c[ch].inv) }; c.preset = 'custom'; savePadCfg(); ax.blur(); };
+      const inv = Object.assign(document.createElement('label'), { className: 'chk', title: 'reverse' });
+      const cb = Object.assign(document.createElement('input'), { type: 'checkbox', checked: !!(c[ch] && c[ch].inv) });
+      cb.onchange = () => { c[ch] = { axis: c[ch] ? c[ch].axis : -1, inv: cb.checked }; c.preset = 'custom'; savePadCfg(); cb.blur(); };
+      inv.append(cb, document.createTextNode('rev'));
+      const lb = Object.assign(document.createElement('button'), { textContent: 'Learn' });
+      lb.style.margin = '0'; lb.onclick = e => { e.target.blur(); c.preset = 'custom'; startLearn(slot, ch); };
+      const b = Object.assign(document.createElement('div'), { className: 'bar' }); b.appendChild(document.createElement('i'));
+      row.append(Object.assign(document.createElement('span'), { textContent: CH_NAMES[ch] }), ax, inv, lb, b);
+      box.appendChild(row); els[ch] = { bar: b, kind };
+    };
+    if (c.mix === 'tank') { chRow('left', 'stick'); chRow('right', 'stick'); } else { chRow('thr', 'stick'); chRow('str', 'stick'); }
+    chRow('wpn', 'lever');
+    const wl = Object.assign(document.createElement('label'), { className: 'chk' });
+    const wc = Object.assign(document.createElement('input'), { type: 'checkbox', checked: c.useWpn !== false });
+    wc.onchange = () => { c.useWpn = wc.checked; savePadCfg(); wc.blur(); };
+    wl.append(wc, document.createTextNode('controller sets weapon power'));
+    box.appendChild(wl);
+    const dzr = document.createElement('div'); dzr.className = 'row';
+    const r = Object.assign(document.createElement('input'), { type: 'range', min: 0, max: 0.25, step: 0.01, value: c.dead });
+    const dv = Object.assign(document.createElement('span'), { className: 'val', textContent: Number(c.dead).toFixed(2) });
+    r.oninput = () => { c.dead = Number(r.value); dv.textContent = c.dead.toFixed(2); savePadCfg(); };
+    dzr.append(Object.assign(document.createElement('span'), { textContent: 'Stick deadband' }), r, dv); box.appendChild(dzr);
+    const out = document.createElement('div'); out.className = 'prow';
+    out.innerHTML = '<span>Sent to robot</span><span>L / R</span><span></span><span></span>';
+    const lr = document.createElement('div'); lr.style.display = 'grid'; lr.style.gridTemplateColumns = '1fr 1fr 44px'; lr.style.gap = '4px';
+    els.l = Object.assign(document.createElement('div'), { className: 'bar' }); els.l.appendChild(document.createElement('i'));
+    els.r = Object.assign(document.createElement('div'), { className: 'bar' }); els.r.appendChild(document.createElement('i'));
+    els.w = Object.assign(document.createElement('span'), { className: 'val' });
+    lr.append(els.l, els.r, els.w); out.appendChild(lr); box.appendChild(out);
+    const btns = document.createElement('div'); btns.style.marginTop = '4px';
+    const cb1 = Object.assign(document.createElement('button'), { textContent: 'Calibrate (6 s)' }); cb1.onclick = e => { e.target.blur(); startCal(slot); };
+    const cb2 = Object.assign(document.createElement('button'), { textContent: 'Clear calibration' });
+    cb2.onclick = e => { e.target.blur(); if (gp) { delete padCfg.cal[gp.id]; savePadCfg(); toast('Calibration cleared'); } };
+    const cb3 = Object.assign(document.createElement('button'), { textContent: 'Show raw axes' });
+    cb3.onclick = e => { e.target.blur(); els.axes.style.display = els.axes.style.display === 'none' ? 'grid' : 'none'; };
+    btns.append(cb1, cb2, cb3); box.appendChild(btns);
+    els.axes = Object.assign(document.createElement('div'), { className: 'axes' }); els.axes.style.display = 'none'; box.appendChild(els.axes);
+    root.appendChild(box);
+  }
+  if (!ps.length) {
+    const h = document.createElement('div'); h.className = 'help';
+    h.textContent = 'No controllers seen yet. Plug one in and move a stick. Chrome or Edge work best.';
+    root.prepend(h);
+  }
+}
+function renderPadLive() {
+  for (const slot of ['h', 'o']) {
+    const c = padCfg[slot], gp = findPad(c.id), els = padEls[slot], d = padLive[slot];
+    if (!els.st) continue;
+    const driving = S && S.pad && S.pad[slot];
+    const ctrlOK = slot === 'h' ? P.mode === 'manual' : P.opp === 'keyboard';
+    els.st.className = driving ? 'on' : 'off';
+    els.st.textContent = !c.id ? 'keyboard' : !gp ? 'controller not connected' : learn && learn.slot === slot ? 'learning…'
+      : calib && calib.slot === slot ? 'calibrating…' : !ctrlOK ? (c.useWpn !== false ? 'weapon only (AI drives)' : 'not driving: AI has this robot')
+      : driving ? 'driving' : 'waiting…';
+    if (gp) {
+      for (const ch of ['thr', 'str', 'left', 'right', 'wpn']) if (els[ch]) {
+        const v = chan(gp, c[ch], els[ch].kind);
+        bar(els[ch].bar, els[ch].kind === 'lever' ? (v + 1) / 2 : v, els[ch].kind !== 'lever');
+      }
+      if (els.axes.style.display !== 'none') els.axes.textContent = gp.axes.map((v, a) => `${a}: ${v >= 0 ? ' ' : ''}${v.toFixed(2)}`).join('   ');
+    }
+    if (d) { bar(els.l, d.l, true); bar(els.r, d.r, true); els.w.textContent = d.w === null ? '' : `wpn ${(d.w * 100).toFixed(0)}%`; }
+    if (d && d.w !== null && inputs[slot + 'Wpn']) inputs[slot + 'Wpn'].set(d.w);
+  }
+}
+window.addEventListener('gamepadconnected', e => { toast(`Controller connected: ${e.gamepad.id.slice(0, 40)}`); renderPads(); });
+window.addEventListener('gamepaddisconnected', e => { toast(`Controller disconnected: ${e.gamepad.id.slice(0, 40)}`); renderPads(); });
+setInterval(padTick, 20);
+
 // ------------------------------------------------------------------ main loop
 let inflight = false, lastStats = 0, lastRoundStart = null;
 async function poll() {
@@ -390,7 +639,7 @@ async function poll() {
   inflight = false;
 }
 function frame() { poll(); draw(); requestAnimationFrame(frame); }
-loadSpec().then(() => requestAnimationFrame(frame)).catch(() => { document.getElementById('conn').style.display = 'block'; });
+loadSpec().then(() => { renderPads(); requestAnimationFrame(frame); }).catch(() => { document.getElementById('conn').style.display = 'block'; });
 </script>
 </body>
 </html>

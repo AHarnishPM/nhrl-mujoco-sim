@@ -199,6 +199,16 @@ def make_handler(runner: Runner):
                     with runner.lock:
                         runner.sim.keys = {str(k).lower() for k in body.get("keys", [])}
                     return self._send(200, {"ok": True})
+                if self.path == "/pad":         # USB RC transmitter(s) via the browser Gamepad API
+                    with runner.lock:
+                        for slot in ("h", "o"):
+                            c = body.get(slot)
+                            if not c:
+                                continue
+                            runner.sim.set_pad(slot, c.get("l", 0.0), c.get("r", 0.0))
+                            if c.get("w") is not None:
+                                runner.sim.P[slot + "Wpn"] = round(max(0.0, min(1.0, float(c["w"]))), 3)
+                    return self._send(200, {"ok": True})
                 if self.path == "/action":
                     runner.action(body.get("action"))
                     return self._send(200, {"ok": True})

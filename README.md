@@ -34,6 +34,40 @@ Space pauses, Enter resets the round. **Save settings / Load settings** export a
 JSON; `python run.py --config file.json` starts from one. Settings files saved before the
 robot roster existed still load: the old single set of physics keys is applied to both robots.
 
+## Driving with an RC transmitter
+
+You can drive either robot with your real transmitter over USB, in the browser panel's
+**Controllers** section. It's been set up for:
+
+- **FlySky FS-i6X:** plug in its USB cable, or an FS-SM100 simulator dongle in the trainer port.
+- **FrSky X-Lite S/Pro** (OpenTX/EdgeTX): plug in USB-C and pick **USB Joystick (HID)** on the
+  radio. If it mounts as a drive, set Model Setup → USB Mode → Ask. If it still doesn't show up,
+  turn the internal RF module off for that model.
+
+Steps:
+
+1. Plug the radio in and **move a stick**. Browsers only list a controller after it sends input.
+   Chrome or Edge work best.
+2. Pick it as **Controller** for our robot and/or the opponent. Two radios give you PvP. Picking it
+   switches Our logic to Manual (or Opponent driver to You).
+3. Pick a **preset**, then press **Learn** once for each control, because axis order and direction
+   differ by OS and radio model:
+   - **Arcade:** one stick drives, the other steers.
+   - **Tank / mixed on the radio:** CH1 = left, CH2 = right. Use this if your radio model already
+     does the robot's mixing, so the sim gets exactly what the ESCs would.
+   - **Weapon:** any lever, knob or switch channel. Off → full maps to 0 → 100% on the weapon
+     slider.
+4. If the centre or ends look off (common with the FS-i6X's USB mode), press **Calibrate**.
+
+Notes:
+
+- With "controller sets weapon power" on, the weapon channel keeps working when our robot is on an
+  autonomous mode. That lets you run your real strategy: weapon speed by hand while the guidance
+  law drives.
+- Settings are saved in the browser.
+- If the controller stops sending for 0.3 s, that robot stops, like a receiver failsafe. After 5 s
+  the keyboard takes over again.
+
 ## Robots and arenas
 
 Pick **Arena**, **Our robot** and **Opponent robot** at the top of the controller. Picking a
