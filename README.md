@@ -47,6 +47,7 @@ into that robot's own physics sliders, and the model rebuilds right away.
 | `box3` | 3 lb box pusher, no weapon | Bink drive |
 | `box12` | 12 lb box pusher, no weapon | **placeholder** drive specs until the team's 12 lb robots are imported |
 | `apollo` | Apollo (Kinetic, 12 lb vertical spinner), fork config | from the CAD + BOM + Fall 2025 / Spring 2026 reports, see below |
+| `benny` | Benny R. Johm (Kinetic, 12 lb hub-motor drum), big-wedge config | from the STEP (with CAD colours) + Fall 2024 – Spring 2026 reports, see below |
 
 Each robot is a folder with a `robot.json` (geometry, wheels, drive and weapon specs) and
 optional meshes. Name collision meshes `col_*` and list them as `body_hulls`, `wedge_hulls`
@@ -93,6 +94,47 @@ Behaviour the sim produces (check against the real robot):
   turn reaches about 280°/s, with 40° of roll, and the stabilizing forks touch the floor when
   it pitches or brakes hard. This matches the reports' "chassis lifts while turning" and
   "forks stop it tipping forward".
+
+## Benny R. Johm
+
+Built by `tools/robot_import/build_benny.py` from the Fusion **STEP** export. Unlike Apollo's
+STL, the STEP keeps part names and colours, so parts are picked by name and painted with the
+CAD colours. The config is the big wedge (matches the team's render). Several things in the
+STEP needed fixing:
+
+- The STEP also holds a parked steep-wedge set about 120 mm above the robot and a stray slotted
+  piece below it. Both are dropped.
+- A 72 mm steel disc named `"WeaponPulley"?` overlaps the drum's dead end. It isn't in the
+  reports, so it's dropped too.
+- The STEP splits some solids into one body per face colour (e.g. the top plate's edges vs its
+  faces), so these are merged back before volumes are taken.
+- The top plate comes through with black faces. It's painted grey, as in the team's render and
+  the USD.
+- The **front urethane and front cleats are missing** from both the STEP and the USD. They're
+  rebuilt: a tread ring plus the rear cleat scaled up, to a 50 mm contact radius. That's the
+  radius at which the big wedge sits flush with the floor; the reports say the wedges were
+  "flush with the ground with front and back cleats".
+
+| Piece | Value | Source |
+| --- | --- | --- |
+| Mass | 12.0 lb total: chassis 3.58 kg, weapon 1.48 kg, wheels 90–100 g each. Per-part masses are rough (metal parts volume × density, 3D-printed parts share the rest) | weigh-in; the team says the part weights aren't reliable |
+| COM | Centred left/right; fore/aft 40% of the way from the battery to the weapon axle; 72% of the weight on the front wheels | the team ("between the battery and the weapon") |
+| Stance | Rests 5° nose-up on the big front wheels (r 50 mm) and the rear cleats (r 39.6 mm); invertible, symmetric top/bottom | CAD + rebuilt front wheel |
+| Weapon | 2-tooth S7 drum, 3.5 in dia (tip r 44.45 mm), 1,297 g + TPU shock absorber + spinning half of the motor: I = 1.20e-3 kg·m² (blade alone 1.135e-3); hub motor, direct drive | CAD (revamp blade), Fall 2024 / Fall 2025 reports |
+| Weapon motor | BadAss 3530-890kv (0.014 Ω, 321 g), 120A ESC (same brand as Apollo's) | team, maker's page |
+| Weapon speed | Plateau 13,200 rpm = 137 mph tip, the measured value. It's **current-limited**: drag is fitted so the 120 A limit holds 13,200 rpm, which takes ~1.8 kW and matches the measured 3,600 mAh per 3 min at top speed. 50% stick → 10,000 rpm; the plateau is reached from ~75% stick | Spring 2025 frequency/battery tests (old blade) |
+| Drive | Per side: BadAss 2320-1090kv + Repeat Ultra Mk2 14:1 straight onto the **rear** cleat wheel (inside the billet), Repeat AM32 35A ESC; front wheel belted from it, 27T → 37T (front turns 0.73× the rear, so it scrubs ~8%, as on the real robot) | team (same as Apollo), reports, pulley teeth counted in the CAD |
+| Battery | 6S LiHV 4500 shared with Apollo; 24 V under load | Spring 2026 report |
+
+Behaviour the sim produces (check against the real robot):
+
+- Top speed is about 23 ft/s (16 mph) at no load: the same open question as Apollo.
+- 0 → 90% weapon in about 2.5 s at full stick; L ≈ 1.6 N·m·s at full speed (about half of
+  Apollo's).
+- Gyro: turning in place is capped near 250°/s at 60%+ weapon, with up to 38° of roll (one side
+  lifts), and about 560°/s at 30%. The reports describe Benny flipping over from gyro.
+- The hard-reverse line in `characterize_robot.py` hits the far wall and the wedge levers the
+  robot over. That's a test artifact; normal driving pitches only ±2°.
 
 ## What's modelled (and from where)
 
@@ -160,11 +202,11 @@ hueysim/web/index.html   the control panel (2D canvas + three.js 3D view)
 hueysim/web/vendor/      three.js 0.170 (MIT), served locally so it works offline
 models/robots/<id>/      one robot.json per robot
 hueysim/bench.py, tune.py
-models/meshes/bink/      CAD-derived visual + collision meshes and derived inertias
+models/meshes/<robot>/   CAD-derived visual + collision meshes and derived inertias (bink, apollo, benny)
 models/meshes/huey_legacy/  the old Huey meshes
 models/textures/         generated floor textures (+ your logo.png)
 tools/make_floor.py      floor texture generator
-tools/robot_import/      CAD -> robot model scripts (build_apollo.py)
+tools/robot_import/      CAD -> robot model scripts (build_apollo.py from STL, build_benny.py from STEP)
 tools/dev/characterize_robot.py  physics sanity check for any robot
 docs/reports/            tuning and slider-effects reports
 html_sandbox/            the original single-file browser sandbox

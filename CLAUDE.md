@@ -20,6 +20,8 @@ docs and `INSTALL.md` for setup. The longer write-ups are in `docs/reports/`.
   - Huey: the original 3 lb autonomous robot.
   - **Bink:** a 3 lb Peter Bar Kit (PBK) vertical spinner, now the main autonomous platform.
   - **Apollo:** a 12 lb vertical spinner built by the Kinetic subteam.
+  - **Benny R. Johm** ("Benny", "BRJ"): a 12 lb invertible hub-motor drum by the Kinetic subteam
+    (built 2024–25, weapon revamped 2025–26).
 - **Two sims exist:**
   1. `html_sandbox/*.html` is a single-file kinematic browser game, built first. It's for fast
      what-ifs and has no real physics.
@@ -82,13 +84,14 @@ hueysim/
   tune.py                   random search + refinement over gains
   web/index.html            control panel (2D canvas + three.js 3D view); web/vendor = three.js 0.170 (MIT)
 models/
-  robots/<id>/robot.json    bink, bink_noplow, box3, box12 (placeholder), apollo
-  meshes/bink/, meshes/apollo/   visual STLs + convex collision hulls (col_*.stl) + derived json
+  robots/<id>/robot.json    bink, bink_noplow, box3, box12 (placeholder), apollo, benny
+  meshes/bink/, meshes/apollo/, meshes/benny/   visual STLs + convex collision hulls (col_*.stl) + derived json
   meshes/huey_legacy/       old Huey meshes (unused)
   textures/nhrl_floor_{3lb,12lb}.png   floors rebuilt from real footage (section 9)
 presets/                    bink_pn_tuned.json, bink_legacy_tuned.json, bink_tuning_raw.json, old_huey_model/
 tools/
-  robot_import/build_apollo.py     CAD STL -> Apollo model (template for future imports)
+  robot_import/build_apollo.py     CAD STL -> Apollo model (picks parts by component id)
+  robot_import/build_benny.py      CAD STEP -> Benny model (picks parts by CAD name, CAD colours): use this as the template
   floor_reconstruction/            homography/clean/render helpers used to make the floors
   make_floor.py                    procedural fallback floor
   dev/characterize_robot.py        physics sanity check for any robot id
@@ -147,8 +150,9 @@ INSTALL.md, README.md, requirements*.txt
     `chassis_mass_nominal` (preferred; scaled with the mass slider), or the `chassis_inertia_box`
     fallback, plus `extra_masses`.
   - `wheels[]`: `name`, `side`, `driven`, `pos`, `radius`, `half_width`, `mass`, `mesh`,
-    `mesh_offset`. Non-driven wheels are coupled to the driven wheel on the same side by an
-    equality joint (belt, 1:1).
+    `mesh_offset`, optional `belt_ratio`. Non-driven wheels are coupled to the driven wheel on the
+    same side by an equality joint: this wheel's angle = `belt_ratio` × the driven wheel's
+    (default 1; Benny's front wheels are 27/37).
   - `drive`: `kv`, `gear`, `R`, `eff`, `ilim`, `battV`, `tireMu`.
   - `weapon`:
     - `type` is `vertical` or `none`.
@@ -156,6 +160,7 @@ INSTALL.md, README.md, requirements*.txt
     - Mass properties: `mass`, `inertia` (3×3 about the axle), `tip_r`, `half_width`.
     - Geometry: `hulls` (in the weapon body frame, origin at the axle) and `mesh`.
     - Motor: `kv`, `R`, `ilim`, `ratio`, `drag`, and optionally `throttle_map`.
+  - Optional `team_marker_r` (disc radius, default 0.022 m).
 - **Weapon COM is put exactly on the axle.** The inertial pos is 0. A real 2 mm CAD imbalance at
   13k rpm would make about 4.7 kN of fake vibration.
 
@@ -175,15 +180,24 @@ INSTALL.md, README.md, requirements*.txt
   - R should include the battery's internal resistance and wiring, not just the motor.
 - **Weapon drag:** linear joint damping, set from "% of no-load speed lost" (`WpnDrag`). Use it to
   match measured rpm.
-- **`weapon_u(spec, stick)`:** if the spec has a `throttle_map` (stick → fraction of full speed),
-  the slider means stick %. Apollo uses this (measured ESC curve); other robots stay linear.
+  - Check whether the measured plateau is **voltage- or current-limited**. The steady current
+    without a limit is ≈ drag% × V/R. Apollo's (~75 A) is under its 120 A limit. Benny's would be
+    ~270 A, so its plateau is set by the ESC limit and drag is fitted so that limit × Kt = d·ω at
+    13,200 rpm. That ~1.8 kW also matches Benny's measured 3,600 mAh per 3 min at top speed.
+  - `weapon_steady_omega` takes the current limit into account: min(gain·u/(slope+d), limit/d).
+- **`weapon_u(spec, stick)`:** if the spec has a `throttle_map` (stick → motor drive fraction), the
+  slider means stick %. Apollo's map values are also fractions of full speed (linear, unlimited
+  model). Benny's are drive fractions chosen to hit the measured rpm with the current limit.
+  Other robots stay linear.
 - **Gyro:** it isn't scripted. It emerges from rigid-body dynamics of the spinning weapon body.
   - Rule of thumb: a side lifts when yaw rate × L > m·g·(half track), with L = I·ω.
   - Turning yaw × lateral L gives a **roll** torque, so one side lifts.
   - Measured Bink turn cap ≈ 111/(power + 0.011) °/s, i.e. ∝ 1/weapon power. The HTML sandbox
     uses this formula.
-- **Drive belts:** a rear wheel is equality-coupled to the driven front wheel on the same side.
-  Bink and Apollo are both 1:1.
+- **Drive belts:** non-driven wheels are equality-coupled to the driven wheel on the same side.
+  Bink and Apollo are 1:1 (front driven). Benny drives the **rear** wheels and belts to the front
+  at 27T → 37T (`belt_ratio` 0.730), so its 50 mm front wheels roll ~8% slower than the 39.6 mm
+  rear cleats and scrub, like the real robot.
 - **Calibration** (`Sim.calibrate`, used by intercept and PN for speed/turn scaling): a straight run
   down the middle fits v(t) = vmax(1 − e^(−t/τ)). The result is capped at the motor no-load speed,
   so a short run in a big cage doesn't underestimate it. Spin rate is measured with the weapon at
@@ -283,9 +297,70 @@ INSTALL.md, README.md, requirements*.txt
   The user explicitly asked: compress **internal** parts hard and keep exterior quality, because
   earlier over-decimation let wheels poke through the guards.
 
+### Benny R. Johm (Kinetic subteam, 12 lb hub-motor drum) — `benny` (big-wedge config)
+- **Sources:**
+  - Fusion STEP + USDZ export of the post-revamp CAD (Dec 2026).
+  - Kinetic semester reports for Fall 2024, Spring 2025, Fall 2025 and Spring 2026.
+  - A Fusion render from the team (big wedge, gold drum/rings/cleats, black chassis, grey top
+    plate). It's in the conversation only, not the repo.
+  - Team: drive motors, gearboxes and ESCs are the same as Apollo's; 120 A weapon ESC of the same
+    brand; BadAss 3530-890kv weapon motor (321 g, Rm 0.014 Ω).
+- **Build:** `python tools/robot_import/build_benny.py "Benny R. Johm.step"` (needs cascadio).
+  - Tessellates with cascadio. Parts are picked by **CAD path names**, so re-exports don't break it.
+  - Colours: glTF linear → sRGB, collapsed onto a palette.
+- **STEP gotchas** (all handled in the script):
+  - One solid is split into several bodies **by face colour** (`<name>_<6 hex>`). Merge them before
+    taking volumes. This was the bug that made the Ti rings 3× too heavy and deleted the top
+    plate's faces.
+  - Mixed or inverted face winding: `fix_winding`, then invert if the volume is negative.
+  - The top plate's faces come through black in the STEP but are grey in the render and USD:
+    `COLOUR_OVERRIDE`.
+  - The USD has materials but only generic `MeshInstance_N` names. Use the STEP.
+- **Dropped:** parked steep-wedge set (~120 mm above the robot); a stray slotted steel piece below
+  it; `"WeaponPulley"?` (a 72 mm steel disc overlapping the drum's dead end, not in any report).
+- **Rebuilt:** the front urethane and front cleats are missing in both exports. They're made as a
+  tread ring + the rear cleat scaled to r 50 mm. 50 mm is the radius at which the big wedge sits
+  flush with the floor (the reports: wedges "flush with the ground with front and back cleats").
+- **Frame:**
+  - CAD mm, x = rearward, y = port → starboard, z = up. The robot is symmetric about z = 0
+    (invertible).
+  - The import levels the ground line (front cleat tips r 50 / rear cleat tips r 39.6), so Benny
+    sits **5° nose-up**.
+  - The billet is tapered, so its top plate slopes ~10° in the body frame. Correct per CAD.
+- **Masses:**
+  - Aaron: per-part weights aren't reliable. Targets are **12.0 lb total, COM centred left/right,
+    COM between the battery and the weapon fore/aft**. The model gives 40% of the way from the
+    battery to the weapon axle, with the lateral offset zeroed explicitly.
+  - Breakdown: metal by volume × density (S7 blade 1,297 g, 6061 uprights 342 g each, which matches
+    the report's 332 g; Ti rings 76 g each; Ti big wedge 140 g); fixed motor/ESC/battery masses;
+    printed parts share the remainder (~0.74 g/cc effective).
+  - Totals: chassis 3.58 kg, weapon 1.48 kg, wheels 90–100 g; 72% front / 28% rear.
+- **Weapon:**
+  - 2-tooth S7 drum, 3.5" dia, tip r 44.45 mm. 13,200 rpm → 137 mph, which matches the report.
+  - I_axial 1.20e-3 kg·m² (blade 1.135e-3 + TPU shock absorber + half the motor as the spinning
+    can). Direct drive, ratio 1.
+  - Drag 21.6%, so the 120 A limit holds the measured 13,200 rpm plateau (old blade, Spring 2025).
+  - Throttle map: 50% stick → 10,000 rpm, plateau from ~75% stick.
+- **Drive:**
+  - Per side: 2320-1090 + Ultra Mk2 14:1 on the rear cleat wheel inside the billet (cleat only,
+    r 39.6). AM32 35 A ESC.
+  - Front wheels big (r 50) on a shoulder bolt with bronze bushings, belted 27T → 37T.
+  - Battery: 6S LiHV 4500 shared with Apollo → 24 V. tireMu 1.0 is a guess.
+- **Sim behaviour:**
+  - Top speed ~23 ft/s at no load (same open question as Apollo).
+  - Weapon 0 → 90% in ~2.5 s. L ≈ 1.6 N·m·s at full speed (~half Apollo's).
+  - Turning is capped ≈ 250°/s at ≥ 60% weapon with up to 38° of roll; ≈ 560°/s at 30%. The
+    reports mention gyro flips.
+  - The hard-reverse test in `characterize_robot.py` hits the far wall (a test artifact, as with
+    Apollo).
+- **Configs not built yet:** steep wedge / wedgelets (the STEP has a parked set), forks
+  (short/long/tooth), wall, wheel-guardless. Each should become its own id (`benny_steep`,
+  `benny_forks`, …), ideally from a STEP per config.
+
 ### Adding a new robot (procedure that worked)
-1. **Ask for CAD:** STEP or STL, **one file per config with all components visible**, plus the
-   design report and BOM.
+1. **Ask for CAD:** **STEP preferred** (it keeps part names and colours; see Benny), **one file
+   per config with all components visible**, plus the design report and BOM. A photo or render of
+   the finished robot helps spot parked or missing parts.
    - Fusion: File → Export, or right-click the top component → Save as STL.
    - Watch for one-sided drivetrains and hidden parts; mirror them if needed.
 2. **Survey the parts:**
@@ -302,7 +377,8 @@ INSTALL.md, README.md, requirements*.txt
      `wedge_hulls`.
    - Weapon hulls are angular sectors of the blade (they keep the gaps between cross arms).
 5. **Motors:** look up every motor (kv, Rm), ESC current and battery. Measure belt/pulley ratios
-   from the CAD groove radii. Fit weapon drag to any measured rpm.
+   from the CAD: count teeth with an FFT of radius vs angle in the groove (Benny: 27/37). Fit
+   weapon drag to any measured rpm, and check whether that plateau is current-limited.
 6. **Verify:**
    - Run `tools/dev/characterize_robot.py <id>`: wheel load split, rpm vs throttle, spin-up time,
      top speed, turn rate and roll vs weapon power.
@@ -478,6 +554,12 @@ one-sided drive in the CAD. Aaron was exporting it from Fusion web.
   - Tire μ is guessed (1.0).
   - Weapon ratio after the pulley enlargement is unknown.
   - Part 1040 is asymmetric.
+- **Benny:**
+  - Top speed: needs a real measurement.
+  - Front tread/cleat radius is inferred (r 50 mm, from the wedge being flush).
+  - The weapon plateau and drag come from the old blade (Spring 2025). The revamp blade may differ.
+  - Per-part masses are rough; total and COM follow Aaron's description.
+  - Other configs are still to build.
 - **Box12** is a placeholder. Replace it with real 12 lb robots: Jörmungandr configs pending, and
   possibly an Apollo variant without the short forks (the team removed them at competition).
 - **No tuning yet** for 12 lb robots or the 16 ft cage. Per-pixel gains change meaning there

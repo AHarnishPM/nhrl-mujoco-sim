@@ -1,8 +1,10 @@
 # Extra packages for the scripts in tools/ only (not needed to run the sim):
 #   tools/robot_import/build_apollo.py   CAD (STL) -> robot model
+#   tools/robot_import/build_benny.py    CAD (STEP, via cascadio) -> robot model
 #   tools/make_floor.py                  procedural floor texture
 #   tools/floor_reconstruction/          floor textures from photos / video
 -r requirements.txt
 fast-simplification>=0.1.7
 Pillow>=10.0
 opencv-python>=4.8
+cascadio>=0.1

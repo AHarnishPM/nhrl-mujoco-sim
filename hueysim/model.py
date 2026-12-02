@@ -14,7 +14,8 @@ Motors (drive and weapon) use the brushless/DC torque-speed line at the output s
     torque = eff*G*Kt*(u*V - G*Kt*omega)/R,   clipped at eff*G*Kt*I_limit (ESC current limit)
 
 On each side the driven wheel carries the motor; the other wheel(s) on that side are
-locked to it by an equality constraint (belt/chain), so mismatched tire sizes scrub.
+locked to it by an equality constraint (belt/chain, optional wheel["belt_ratio"]), so mismatched
+tire sizes scrub.
 """
 
 from __future__ import annotations
@@ -156,8 +157,11 @@ def weapon_u(spec, throttle):
 
 
 def weapon_steady_omega(ph, spec, throttle):
+    """Steady weapon speed: motor torque min(gain*u - slope*w, ESC limit) balances drag*w."""
+    if not has_weapon(spec):
+        return 0.0
     gain, slope, lim, drag = weapon_prms(ph, spec)
-    return gain * weapon_u(spec, throttle) / (slope + drag) if has_weapon(spec) else 0.0
+    return min(gain * weapon_u(spec, throttle) / (slope + drag), lim / max(drag, 1e-12))
 
 
 def weapon_inertia_axial(spec) -> float:
@@ -231,7 +235,7 @@ def _robot_xml(p, name, spec, ph, pos, yaw, rgba, wcol, P):
     if vis:
         geoms.append(vis)
     for i, mp in enumerate(spec.get("team_markers", [])):   # painted robots: small team-coloured discs on top
-        geoms.append(f'<geom name="{p}_marker{i}" type="cylinder" size="0.022 0.0015" pos="{mp[0]} {mp[1]} {mp[2]}" '
+        geoms.append(f'<geom name="{p}_marker{i}" type="cylinder" size="{spec.get('team_marker_r', 0.022)} 0.0015" pos="{mp[0]} {mp[1]} {mp[2]}" '
                      f'contype="0" conaffinity="0" group="1" rgba="{TEAM_RGBA[p]}"/>')
     c = spec["collision"]
     for i, b in enumerate(c.get("body_boxes", [])):
@@ -296,7 +300,8 @@ def _robot_xml(p, name, spec, ph, pos, yaw, rgba, wcol, P):
     driven = {w["side"]: w["name"] for w in spec["wheels"] if w.get("driven")}
     for w in spec["wheels"]:
         if not w.get("driven"):
-            eq.append(f'<joint joint1="{p}_{w["name"]}_j" joint2="{p}_{driven[w["side"]]}_j" polycoef="0 1 0 0 0" solref="0.002 1"/>')
+            k = w.get("belt_ratio", 1.0)          # this wheel's speed / driven wheel's speed (pulley teeth)
+            eq.append(f'<joint joint1="{p}_{w["name"]}_j" joint2="{p}_{driven[w["side"]]}_j" polycoef="0 {k:.6g} 0 0 0" solref="0.002 1"/>')
     dg, ds, dl = drive_prms(ph)
     wg, ws, wl, _ = weapon_prms(ph, spec)
     acts = [f'<general name="{p}_drive_{s}" joint="{p}_{driven[s]}_j" ctrllimited="true" ctrlrange="-1 1" gaintype="fixed" '

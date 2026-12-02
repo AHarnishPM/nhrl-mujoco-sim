@@ -1,0 +1,446 @@
+{
+ "name": "Benny R. Johm (CRC Kinetic, big-wedge config)",
+ "class": "12lb",
+ "mesh_dir": "../../meshes/benny",
+ "visual_parts": [
+  {
+   "mesh": "benny_body_black.stl",
+   "rgba": [
+    0.09,
+    0.09,
+    0.1,
+    1
+   ]
+  },
+  {
+   "mesh": "benny_body_dark.stl",
+   "rgba": [
+    0.26,
+    0.26,
+    0.27,
+    1
+   ]
+  },
+  {
+   "mesh": "benny_body_lightgold.stl",
+   "rgba": [
+    0.9,
+    0.72,
+    0.36,
+    1
+   ]
+  },
+  {
+   "mesh": "benny_body_metal.stl",
+   "rgba": [
+    0.63,
+    0.63,
+    0.64,
+    1
+   ]
+  },
+  {
+   "mesh": "benny_body_motor.stl",
+   "rgba": [
+    0.82,
+    0.82,
+    0.84,
+    1
+   ]
+  },
+  {
+   "mesh": "benny_body_teal.stl",
+   "rgba": [
+    0.42,
+    0.77,
+    0.86,
+    1
+   ]
+  },
+  {
+   "mesh": "benny_body_white.stl",
+   "rgba": [
+    0.95,
+    0.95,
+    0.93,
+    1
+   ]
+  }
+ ],
+ "team_markers": [
+  [
+   -0.0073,
+   0.043,
+   0.079
+  ],
+  [
+   -0.0073,
+   -0.043,
+   0.079
+  ]
+ ],
+ "team_marker_r": 0.012,
+ "collision": {
+  "body_hulls": [
+   "col_billet0",
+   "col_billet1",
+   "col_billet2",
+   "col_billet3",
+   "col_upright_l0",
+   "col_upright_l1",
+   "col_upright_l2",
+   "col_upright_l3",
+   "col_upright_r0",
+   "col_upright_r1",
+   "col_upright_r2",
+   "col_upright_r3",
+   "col_guard_l0",
+   "col_guard_l1",
+   "col_guard_l2",
+   "col_guard_l3",
+   "col_guard_l4",
+   "col_guard_r0",
+   "col_guard_r1",
+   "col_guard_r2",
+   "col_guard_r3",
+   "col_guard_r4",
+   "col_ring_bot",
+   "col_ring_top",
+   "col_butt"
+  ],
+  "wedge_hulls": [
+   "col_wedge0",
+   "col_wedge1",
+   "col_wedge2",
+   "col_adapter_l",
+   "col_adapter_r"
+  ],
+  "body_boxes": []
+ },
+ "footprint": {
+  "x": [
+   -0.128,
+   0.1473
+  ],
+  "half_width": 0.1844
+ },
+ "mass_lb": 12.0,
+ "chassis_com_cad": [
+  0.00533,
+  -0.00023,
+  0.04208
+ ],
+ "chassis_inertia_full": [
+  0.030396327157556323,
+  0.017084203251695337,
+  0.04496737081384493,
+  8.603294879047574e-05,
+  -0.00033817910317625365,
+  -5.331541350855993e-05
+ ],
+ "chassis_mass_nominal": 3.5789,
+ "chassis_inertia_box": [
+  0.25,
+  0.36,
+  0.09
+ ],
+ "extra_masses": [],
+ "wheels": [
+  {
+   "name": "rl",
+   "side": "l",
+   "driven": true,
+   "pos": [
+    -0.06115,
+    0.09164,
+    0.03964
+   ],
+   "radius": 0.03964,
+   "half_width": 0.0035,
+   "mass": 0.0913,
+   "visual_parts": [
+    {
+     "mesh": "benny_wheel_rl_gold.stl",
+     "rgba": [
+      0.86,
+      0.64,
+      0.22,
+      1
+     ]
+    },
+    {
+     "mesh": "benny_wheel_rl_metal.stl",
+     "rgba": [
+      0.63,
+      0.63,
+      0.64,
+      1
+     ]
+    },
+    {
+     "mesh": "benny_wheel_rl_white.stl",
+     "rgba": [
+      0.95,
+      0.95,
+      0.93,
+      1
+     ]
+    }
+   ]
+  },
+  {
+   "name": "rr",
+   "side": "r",
+   "driven": true,
+   "pos": [
+    -0.06114,
+    -0.0912,
+    0.03964
+   ],
+   "radius": 0.03964,
+   "half_width": 0.0035,
+   "mass": 0.1001,
+   "visual_parts": [
+    {
+     "mesh": "benny_wheel_rr_gold.stl",
+     "rgba": [
+      0.86,
+      0.64,
+      0.22,
+      1
+     ]
+    },
+    {
+     "mesh": "benny_wheel_rr_metal.stl",
+     "rgba": [
+      0.63,
+      0.63,
+      0.64,
+      1
+     ]
+    },
+    {
+     "mesh": "benny_wheel_rr_white.stl",
+     "rgba": [
+      0.95,
+      0.95,
+      0.93,
+      1
+     ]
+    }
+   ]
+  },
+  {
+   "name": "fl",
+   "side": "l",
+   "driven": false,
+   "pos": [
+    0.06114,
+    0.1293,
+    0.05
+   ],
+   "radius": 0.05,
+   "half_width": 0.0045,
+   "mass": 0.0987,
+   "visual_parts": [
+    {
+     "mesh": "benny_wheel_fl_black.stl",
+     "rgba": [
+      0.09,
+      0.09,
+      0.1,
+      1
+     ]
+    },
+    {
+     "mesh": "benny_wheel_fl_bronze.stl",
+     "rgba": [
+      0.66,
+      0.53,
+      0.33,
+      1
+     ]
+    },
+    {
+     "mesh": "benny_wheel_fl_dark.stl",
+     "rgba": [
+      0.26,
+      0.26,
+      0.27,
+      1
+     ]
+    },
+    {
+     "mesh": "benny_wheel_fl_gold.stl",
+     "rgba": [
+      0.86,
+      0.64,
+      0.22,
+      1
+     ]
+    }
+   ],
+   "belt_ratio": 0.7297
+  },
+  {
+   "name": "fr",
+   "side": "r",
+   "driven": false,
+   "pos": [
+    0.06114,
+    -0.12886,
+    0.05
+   ],
+   "radius": 0.05,
+   "half_width": 0.0045,
+   "mass": 0.0987,
+   "visual_parts": [
+    {
+     "mesh": "benny_wheel_fr_black.stl",
+     "rgba": [
+      0.09,
+      0.09,
+      0.1,
+      1
+     ]
+    },
+    {
+     "mesh": "benny_wheel_fr_bronze.stl",
+     "rgba": [
+      0.66,
+      0.53,
+      0.33,
+      1
+     ]
+    },
+    {
+     "mesh": "benny_wheel_fr_dark.stl",
+     "rgba": [
+      0.26,
+      0.26,
+      0.27,
+      1
+     ]
+    },
+    {
+     "mesh": "benny_wheel_fr_gold.stl",
+     "rgba": [
+      0.86,
+      0.64,
+      0.22,
+      1
+     ]
+    }
+   ],
+   "belt_ratio": 0.7297
+  }
+ ],
+ "coupling": "HTD-5M-style belt per side: 27T pulley on the driven rear wheel -> 37T groove on the front hub, so the front wheel turns at 0.730x the rear (its 50 mm cleat tips then run ~8% slower than the 39.6 mm rear cleats: the real robot scrubs the same way)",
+ "drive": {
+  "kv": 1090,
+  "gear": 14,
+  "R": 0.076,
+  "eff": 0.85,
+  "ilim": 35,
+  "battV": 24.0,
+  "tireMu": 1.0,
+  "notes": "Same as Apollo (team): BadAss 2320-1090kv + Repeat Ultra Mk2 14:1 per side directly on the rear cleat wheel (inside the billet), Repeat AM32 35A ESC; R adds battery + wiring. Shared 6S LiHV 4500 (Spring 2026) -> 24 V. Rear: cleat only, r 39.6 mm (CAD). Front: urethane + cleat, r 50 mm rebuilt (missing in the CAD). tireMu is a guess."
+ },
+ "weapon": {
+  "type": "vertical",
+  "axle": [
+   0.08655,
+   0.0,
+   0.05216
+  ],
+  "axis": [
+   0,
+   -1,
+   0
+  ],
+  "mass": 1.4755,
+  "inertia": [
+   [
+    0.005728707149896323,
+    1.044459606448584e-08,
+    0.00016628871920454602
+   ],
+   [
+    1.044459606448584e-08,
+    0.0011994124582392655,
+    1.0275159687885587e-08
+   ],
+   [
+    0.00016628871920454605,
+    1.0275159687885587e-08,
+    0.004918897757168806
+   ]
+  ],
+  "tip_r": 0.0445,
+  "half_width": 0.09,
+  "hulls": [
+   "col_blade00",
+   "col_blade01",
+   "col_blade02",
+   "col_blade03",
+   "col_blade04",
+   "col_blade05",
+   "col_blade06",
+   "col_blade07",
+   "col_blade08",
+   "col_blade09",
+   "col_blade10",
+   "col_blade11"
+  ],
+  "visual_parts": [
+   {
+    "mesh": "benny_weapon_black.stl",
+    "rgba": [
+     0.09,
+     0.09,
+     0.1,
+     1
+    ]
+   },
+   {
+    "mesh": "benny_weapon_gold.stl",
+    "rgba": [
+     0.86,
+     0.64,
+     0.22,
+     1
+    ]
+   },
+   {
+    "mesh": "benny_weapon_metal.stl",
+    "rgba": [
+     0.63,
+     0.63,
+     0.64,
+     1
+    ]
+   }
+  ],
+  "kv": 890,
+  "R": 0.034,
+  "ilim": 120,
+  "ratio": 1.0,
+  "drag": 21.6,
+  "throttle_map": [
+   [
+    0.0,
+    0.0
+   ],
+   [
+    0.5,
+    0.597
+   ],
+   [
+    1.0,
+    1.0
+   ]
+  ],
+  "throttle_map_notes": "Values are motor drive fractions. Spring 2025 frequency test: ~10,000 rpm at 50% stick and a 13,200 rpm plateau at the top (only ~2,000 rpm between 50 and 100%). With the 120 A limit the sim reaches the plateau from ~75% stick.",
+  "notes": "Hub-motor drum (2-tooth S7 blade, 3.5 in dia, revamp geometry from the CAD, 1297 g) + TPU shock absorber + half of the BadAss 3530-890kv (321 g, 0.014 ohm) as the spinning can; direct drive (ratio 1). 120A ESC. Drag fitted so the 120 A current limit holds the measured 13,200 rpm plateau (Spring 2025; old blade): ~1.8 kW at full speed, matching the measured 3,600 mAh per 3 min at top speed."
+ }
+}
