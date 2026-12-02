@@ -235,7 +235,7 @@ def _robot_xml(p, name, spec, ph, pos, yaw, rgba, wcol, P):
     if vis:
         geoms.append(vis)
     for i, mp in enumerate(spec.get("team_markers", [])):   # painted robots: small team-coloured discs on top
-        geoms.append(f'<geom name="{p}_marker{i}" type="cylinder" size="{spec.get('team_marker_r', 0.022)} 0.0015" pos="{mp[0]} {mp[1]} {mp[2]}" '
+        geoms.append(f'<geom name="{p}_marker{i}" type="cylinder" size="{spec.get("team_marker_r", 0.022)} 0.0015" pos="{mp[0]} {mp[1]} {mp[2]}" '
                      f'contype="0" conaffinity="0" group="1" rgba="{TEAM_RGBA[p]}"/>')
     c = spec["collision"]
     for i, b in enumerate(c.get("body_boxes", [])):
