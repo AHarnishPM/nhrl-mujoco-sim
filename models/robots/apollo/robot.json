@@ -2,7 +2,74 @@
  "name": "Apollo (CRC Kinetic, fork config)",
  "class": "12lb",
  "mesh_dir": "../../meshes/apollo",
- "visual_mesh": "apollo_body.stl",
+ "visual_parts": [
+  {
+   "mesh": "apollo_body_black.stl",
+   "rgba": [
+    0.08,
+    0.08,
+    0.09,
+    1
+   ]
+  },
+  {
+   "mesh": "apollo_body_blue.stl",
+   "rgba": [
+    0.16,
+    0.3,
+    0.78,
+    1
+   ]
+  },
+  {
+   "mesh": "apollo_body_dark.stl",
+   "rgba": [
+    0.22,
+    0.22,
+    0.24,
+    1
+   ]
+  },
+  {
+   "mesh": "apollo_body_gold.stl",
+   "rgba": [
+    0.8,
+    0.64,
+    0.32,
+    1
+   ]
+  },
+  {
+   "mesh": "apollo_body_metal.stl",
+   "rgba": [
+    0.62,
+    0.63,
+    0.66,
+    1
+   ]
+  },
+  {
+   "mesh": "apollo_body_white.stl",
+   "rgba": [
+    0.93,
+    0.93,
+    0.91,
+    1
+   ]
+  }
+ ],
+ "team_markers": [
+  [
+   0.0127,
+   0.1143,
+   0.0721
+  ],
+  [
+   0.0127,
+   -0.1143,
+   0.0721
+  ]
+ ],
  "collision": {
   "body_hulls": [
    "col_billet_l0",
@@ -61,19 +128,19 @@
  },
  "mass_lb": 12.0,
  "chassis_com_cad": [
-  0.02803,
-  0.021,
+  0.02815,
+  0.02072,
   0.04077
  ],
  "chassis_inertia_full": [
-  0.0807336578139406,
-  0.019972589331456864,
-  0.09539056108778025,
-  0.00429263150128275,
-  -0.00023963794152056538,
-  0.00024418420236142356
+  0.08060318832553914,
+  0.019950312618596897,
+  0.09523485311723226,
+  0.004197669728477482,
+  -0.00023963136623249685,
+  0.00024059778819273222
  ],
- "chassis_mass_nominal": 4.1333,
+ "chassis_mass_nominal": 4.1319,
  "chassis_inertia_box": [
   0.25,
   0.42,
@@ -93,11 +160,16 @@
    "radius": 0.03683,
    "half_width": 0.00597,
    "mass": 0.0433,
-   "mesh": "apollo_wheel_fl.stl",
-   "mesh_offset": [
-    0.0,
-    0.0,
-    0.0
+   "visual_parts": [
+    {
+     "mesh": "apollo_wheel_fl_blue.stl",
+     "rgba": [
+      0.16,
+      0.3,
+      0.78,
+      1
+     ]
+    }
    ]
   },
   {
@@ -112,11 +184,16 @@
    "radius": 0.03683,
    "half_width": 0.00597,
    "mass": 0.0504,
-   "mesh": "apollo_wheel_fr.stl",
-   "mesh_offset": [
-    0.0,
-    0.0,
-    0.0
+   "visual_parts": [
+    {
+     "mesh": "apollo_wheel_fr_blue.stl",
+     "rgba": [
+      0.16,
+      0.3,
+      0.78,
+      1
+     ]
+    }
    ]
   },
   {
@@ -130,12 +207,26 @@
    ],
    "radius": 0.03924,
    "half_width": 0.00635,
-   "mass": 0.0356,
-   "mesh": "apollo_wheel_rl.stl",
-   "mesh_offset": [
-    0.0,
-    0.0,
-    0.0
+   "mass": 0.0363,
+   "visual_parts": [
+    {
+     "mesh": "apollo_wheel_rl_gold.stl",
+     "rgba": [
+      0.8,
+      0.64,
+      0.32,
+      1
+     ]
+    },
+    {
+     "mesh": "apollo_wheel_rl_white.stl",
+     "rgba": [
+      0.93,
+      0.93,
+      0.91,
+      1
+     ]
+    }
    ]
   },
   {
@@ -149,12 +240,26 @@
    ],
    "radius": 0.03924,
    "half_width": 0.00635,
-   "mass": 0.0346,
-   "mesh": "apollo_wheel_rr.stl",
-   "mesh_offset": [
-    0.0,
-    0.0,
-    0.0
+   "mass": 0.0353,
+   "visual_parts": [
+    {
+     "mesh": "apollo_wheel_rr_gold.stl",
+     "rgba": [
+      0.8,
+      0.64,
+      0.32,
+      1
+     ]
+    },
+    {
+     "mesh": "apollo_wheel_rr_white.stl",
+     "rgba": [
+      0.93,
+      0.93,
+      0.91,
+      1
+     ]
+    }
    ]
   }
  ],
@@ -217,7 +322,35 @@
    "col_wpulley_l",
    "col_wpulley_r"
   ],
-  "mesh": "apollo_weapon.stl",
+  "visual_parts": [
+   {
+    "mesh": "apollo_weapon_black.stl",
+    "rgba": [
+     0.08,
+     0.08,
+     0.09,
+     1
+    ]
+   },
+   {
+    "mesh": "apollo_weapon_gold.stl",
+    "rgba": [
+     0.8,
+     0.64,
+     0.32,
+     1
+    ]
+   },
+   {
+    "mesh": "apollo_weapon_metal.stl",
+    "rgba": [
+     0.62,
+     0.63,
+     0.66,
+     1
+    ]
+   }
+  ],
   "kv": 880,
   "R": 0.034,
   "ilim": 120,

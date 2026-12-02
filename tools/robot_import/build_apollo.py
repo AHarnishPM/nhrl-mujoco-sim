@@ -65,6 +65,15 @@ WHEELS = {   # name: (cad_x_centre, y, z, contact_radius, half_width, driven)
 }
 STATIC_NEAR_WHEEL = {2, 2286, 0, 1, 3, 2124, 2206}       # shoulder bolts / bushings / gearbox shafts
 
+# Paint, from the team's photo of the real robot: blue top plates, gold blade, gold front/back walls
+# under white armour, white UHMW/TPU parts, blue front wheels, white rear wheels with gold cleats.
+PALETTE = {"blue": [0.16, 0.30, 0.78, 1], "gold": [0.80, 0.64, 0.32, 1], "white": [0.93, 0.93, 0.91, 1],
+           "black": [0.08, 0.08, 0.09, 1], "metal": [0.62, 0.63, 0.66, 1], "dark": [0.22, 0.22, 0.24, 1]}
+REAR_CLEAT_RINGS = (12, 2289)
+REAR_CLEATS_LEFT = (7, 8, 9, 10, 11)
+BELTS = (2290, 2291)
+TEAM_MARKERS_CAD = [(4.5, 2.40, -3.0), (-4.5, 2.40, -3.0)]     # on the two top-plate halves
+
 DENS = {"steel": 7.9, "al": 2.7, "ti": 4.43, "uhmw": 0.94, "tpu_print": 0.45, "nylon": 1.14,
         "urethane": 1.1, "pla_print": 0.6, "cf": 1.55}
 
@@ -112,6 +121,7 @@ def mirror_x(m):
 
 
 def main(stl):
+    np.random.seed(0)                            # surface sampling for the hulls: keep rebuilds identical
     comps = load(stl)
     print(f"{len(comps)} components")
     checks = {BLADE: ([-0.08, 1.5, -2.81], [0.29, 6.99, 4.32]), BATTERY: ([2.2, 0.09, -5.46], [7.75, 1.83, -4.0]),
@@ -120,6 +130,8 @@ def main(stl):
         assert np.allclose(comps[i].bounds, [lo, hi], atol=0.02), f"component {i} moved: {comps[i].bounds}"
     comps = {i: c for i, c in enumerate(comps) if i not in DROP}
     comps["fork_mirror"] = mirror_x(comps[LONG_FORK])
+    for i in REAR_CLEATS_LEFT:                   # the right rear wheel's cleat screws are missing in the export too
+        comps[f"cleat_m{i}"] = mirror_x(comps[i])
 
     # ---------------------------------------------------------------- group parts
     def yz_dist(c, centre):
@@ -133,12 +145,18 @@ def main(stl):
             weapon.add(i)
     wheel_parts = {k: set() for k in WHEELS}
     for i, c in comps.items():
+        if isinstance(i, str) and i.startswith("cleat_m"):
+            wheel_parts["rr"].add(i)
+            continue
         if not isinstance(i, int) or i in STATIC_NEAR_WHEEL: continue
         b = c.bounds
         for k, (wx, wy, wz, r, hw, _) in WHEELS.items():
             xc = (b[0, 0] + b[1, 0]) / 2
             if abs(xc - wx) < 0.7 and yz_dist(c, np.array([wy, wz])) < 0.35 and max(c.extents[1], c.extents[2]) > 0.95:
                 wheel_parts[k].add(i)
+            elif (k[0] == "r" and np.sign(xc) == np.sign(wx) and 9.0 <= abs(b[0, 0]) and abs(b[1, 0]) <= 9.6
+                  and yz_dist(c, np.array([wy, wz])) < 1.3 and max(c.extents) < 0.5):
+                wheel_parts[k].add(i)            # cleats screwed into the rear wheels: they turn with the wheel
     rot = weapon | set().union(*wheel_parts.values())
     static = [i for i in comps if i not in rot]
 
@@ -247,24 +265,59 @@ def main(stl):
         except Exception:
             return c
 
-    def export(parts, fname, origin_body=np.zeros(3)):
-        ms = [m for m in (simplified(i, comps[i]) for i in parts) if m is not None]
-        m = trimesh.util.concatenate(ms)
-        m = trimesh.Trimesh(to_body(m.vertices) - origin_body, m.faces, process=False)
-        m.export(OUT_MESH / fname)
-        return len(m.faces)
+    white = {*WHEEL_GUARDS, *OUTER_GUARDS, LONG_FORK, "fork_mirror", *UPRIGHTS, *FORK_ADAPTERS, GUARD_TOP}
+    dark = {BATTERY, WPN_MOTOR, WPN_ESC, *DRIVE_MOTORS, *GEARBOXES}
 
-    nf = export(static, "apollo_body.stl")
+    def paint(i, m, group):
+        """[(mesh, colour)] for one simplified part."""
+        if group == "weapon":
+            return [(m, "gold" if i == BLADE else "black" if i in WPN_PULLEYS else "metal")]
+        if group == "front_wheel":
+            return [(m, "blue")]
+        if group == "rear_wheel":
+            return [(m, "gold" if (i in REAR_CLEAT_RINGS or max(comps[i].extents) < 0.5) else "white")]
+        if i in BILLET:                          # gold back wall, white elsewhere
+            back = m.triangles_center[:, 2] < -6.45
+            return [(m.submesh([np.nonzero(back)[0]], append=True), "gold"),
+                    (m.submesh([np.nonzero(~back)[0]], append=True), "white")]
+        if i == TOP_PLATE: return [(m, "blue")]
+        if i in FRONT_PLATES: return [(m, "gold")]
+        if i == BOTTOM_PLATE or i in BELTS: return [(m, "black")]
+        if i in white: return [(m, "white")]
+        if i in dark: return [(m, "dark")]
+        return [(m, "metal")]
+
+    def export(parts, prefix, group, origin_body=np.zeros(3)):
+        """Write one STL per colour; returns robot.json visual_parts and the face count."""
+        by_col = {}
+        for i in parts:
+            m = simplified(i, comps[i])
+            if m is None: continue
+            for piece, col in paint(i, m, group):
+                if len(piece.faces): by_col.setdefault(col, []).append(piece)
+        out, nf = [], 0
+        for col, ms in sorted(by_col.items()):
+            m = trimesh.util.concatenate(ms)
+            m = trimesh.Trimesh(to_body(m.vertices) - origin_body, m.faces, process=False)
+            fname = f"{prefix}_{col}.stl"
+            m.export(OUT_MESH / fname)
+            out.append({"mesh": fname, "rgba": PALETTE[col]})
+            nf += len(m.faces)
+        return out, nf
+
+    for old in OUT_MESH.glob("apollo_*.stl"):     # previous single-colour meshes
+        old.unlink()
+    body_parts, nf = export(static, "apollo_body", "chassis")
     axle_b = to_body(axle_cad)
-    nw = export(sorted(weapon, key=str), "apollo_weapon.stl", axle_b)
+    weapon_parts, nw = export(sorted(weapon, key=str), "apollo_weapon", "weapon", axle_b)
     wheels_json = []
     for k, (wx, wy, wz, r, hw, driven) in WHEELS.items():
         cb = to_body(np.array([wx, wy, wz]))
-        n = export(sorted(wheel_parts[k], key=str), f"apollo_wheel_{k}.stl", cb)
+        vparts, _ = export(sorted(wheel_parts[k], key=str), f"apollo_wheel_{k}", "front_wheel" if driven else "rear_wheel", cb)
         M, _, _ = wheel_props[k]
         wheels_json.append({"name": k, "side": k[1], "driven": driven, "pos": cb.round(5).tolist(),
                             "radius": round(r * IN, 5), "half_width": round(hw * IN, 5), "mass": round(M * 1e-3, 4),
-                            "mesh": f"apollo_wheel_{k}.stl", "mesh_offset": [0.0, 0.0, 0.0]})
+                            "visual_parts": vparts})
     print(f"visual faces: body {nf}, weapon {nw}")
 
     # ---------------------------------------------------------------- collision hulls (body frame)
@@ -328,7 +381,8 @@ def main(stl):
         "name": "Apollo (CRC Kinetic, fork config)",
         "class": "12lb",
         "mesh_dir": "../../meshes/apollo",
-        "visual_mesh": "apollo_body.stl",
+        "visual_parts": body_parts,
+        "team_markers": [to_body(np.array(p)).round(4).tolist() for p in TEAM_MARKERS_CAD],
         "collision": {"body_hulls": hulls["body"], "wedge_hulls": hulls["wedge"], "body_boxes": []},
         "footprint": {"x": [round(float(body_v[:, 0].min()), 4), round(float(axle_b[0] + tip_r), 4)],
                       "half_width": round(float(np.abs(body_v[:, 1]).max()), 4)},
@@ -349,7 +403,7 @@ def main(stl):
                    "mass": round(Mw * 1e-3, 4),
                    "inertia": [[float(Iw_b[r, c]) for c in range(3)] for r in range(3)],
                    "tip_r": round(tip_r, 4), "half_width": round(0.1875 * IN, 5),
-                   "hulls": hulls["weapon"], "mesh": "apollo_weapon.stl",
+                   "hulls": hulls["weapon"], "visual_parts": weapon_parts,
                    "kv": 880, "R": 0.034, "ilim": 120, "ratio": 1.43, "drag": 10.6,
                    "throttle_map": [[0.0, 0.0], [0.5, 0.795], [0.6, 0.82], [0.7, 0.964], [0.8, 1.0], [1.0, 1.0]],
                    "throttle_map_notes": "Spring 2026 frequency test: 50% stick 10,500 rpm, 60% 10,820, 70% 12,720, "

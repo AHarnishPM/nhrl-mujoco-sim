@@ -172,17 +172,35 @@ def _mesh_name(spec, fname):
     return f"{spec['id']}__{pathlib.Path(fname).stem}"
 
 
+def _visual_files(obj):
+    """Mesh files of a spec / wheel / weapon visual: painted parts if given, else the single mesh."""
+    if obj.get("visual_parts"):
+        return [v["mesh"] for v in obj["visual_parts"]]
+    key = "visual_mesh" if "visual_mesh" in obj else "mesh"
+    return [obj[key]] if obj.get(key) else []
+
+
+def _visual_geoms(spec, obj, rgba, pos="0 0 0", name=None):
+    """Visual geoms (no collision). Painted parts keep their own colours; a single mesh gets `rgba`."""
+    if obj.get("visual_parts"):
+        return "".join(f'<geom type="mesh" mesh="{_mesh_name(spec, v["mesh"])}" pos="{pos}" contype="0" conaffinity="0" '
+                       f'group="1" rgba="{" ".join(f"{c:.3f}" for c in v["rgba"])}"/>' for v in obj["visual_parts"])
+    files = _visual_files(obj)
+    if not files:
+        return ""
+    nm = f'name="{name}" ' if name else ""
+    return f'<geom {nm}type="mesh" mesh="{_mesh_name(spec, files[0])}" pos="{pos}" contype="0" conaffinity="0" group="1" rgba="{rgba}"/>'
+
+
 def _assets(spec):
-    files = []
-    if spec.get("visual_mesh"):
-        files.append(spec["visual_mesh"])
-    files += [w["mesh"] for w in spec["wheels"] if w.get("mesh")]
+    files = list(_visual_files(spec))
+    for w in spec["wheels"]:
+        files += _visual_files(w)
     c = spec["collision"]
     files += [h + ".stl" for h in c["body_hulls"] + c["wedge_hulls"]]
     if has_weapon(spec):
         files += [h + ".stl" for h in spec["weapon"].get("hulls", [])]
-        if spec["weapon"].get("mesh"):
-            files.append(spec["weapon"]["mesh"])
+        files += _visual_files(spec["weapon"])
     return {(_mesh_name(spec, f), (spec["_mesh_dir"] / f).as_posix()) for f in files}
 
 
@@ -202,12 +220,19 @@ def _chassis_inertial(spec, ph):
     return m_ch, com, (m_ch * (ly * ly + lz * lz) / 12, m_ch * (lx * lx + lz * lz) / 12, m_ch * (lx * lx + ly * ly) / 12, 0.0, 0.0, 0.0)
 
 
+TEAM_RGBA = {"h": "0.95 0.25 0.25 1", "o": "0.25 0.55 1.0 1"}    # ours red, theirs blue (as in the 2D view)
+
+
 def _robot_xml(p, name, spec, ph, pos, yaw, rgba, wcol, P):
     m_ch, com, inert = _chassis_inertial(spec, ph)
     bmu, tmu = P["bodyMu"], ph["TireMu"]
     geoms = []
-    if spec.get("visual_mesh"):
-        geoms.append(f'<geom name="{p}_vis" type="mesh" mesh="{_mesh_name(spec, spec["visual_mesh"])}" contype="0" conaffinity="0" group="1" rgba="{rgba}"/>')
+    vis = _visual_geoms(spec, spec, rgba, name=f"{p}_vis")
+    if vis:
+        geoms.append(vis)
+    for i, mp in enumerate(spec.get("team_markers", [])):   # painted robots: small team-coloured discs on top
+        geoms.append(f'<geom name="{p}_marker{i}" type="cylinder" size="0.022 0.0015" pos="{mp[0]} {mp[1]} {mp[2]}" '
+                     f'contype="0" conaffinity="0" group="1" rgba="{TEAM_RGBA[p]}"/>')
     c = spec["collision"]
     for i, b in enumerate(c.get("body_boxes", [])):
         vis = b.get("visible", False)
@@ -225,17 +250,15 @@ def _robot_xml(p, name, spec, ph, pos, yaw, rgba, wcol, P):
     for w in spec["wheels"]:
         r, hw, wm = w["radius"], w["half_width"], w["mass"]
         iax, itr = 0.5 * wm * r * r, wm * (3 * r * r + 4 * hw * hw) / 12
-        vis = ""
-        if w.get("mesh"):
-            o = w["mesh_offset"]
-            vis = f'<geom type="mesh" mesh="{_mesh_name(spec, w["mesh"])}" pos="{o[0]:.5f} {o[1]:.5f} {o[2]:.5f}" contype="0" conaffinity="0" group="1" rgba="0.08 0.08 0.08 1"/>'
-        shown = "0.08 0.08 0.08 1" if not w.get("mesh") else "0 0 0 0"
+        o = w.get("mesh_offset", [0.0, 0.0, 0.0])
+        vis = _visual_geoms(spec, w, "0.08 0.08 0.08 1", pos=f"{o[0]:.5f} {o[1]:.5f} {o[2]:.5f}")
+        shown = "0.08 0.08 0.08 1" if not vis else "0 0 0 0"
         wheels.append(f"""
       <body name="{p}_{w['name']}" pos="{w['pos'][0]:.5f} {w['pos'][1]:.5f} {w['pos'][2]:.5f}">
         <joint name="{p}_{w['name']}_j" type="hinge" axis="0 1 0" damping="0.0005" armature="0.0003"/>
         <inertial pos="0 0 0" mass="{wm}" diaginertia="{itr:.3g} {iax:.3g} {itr:.3g}"/>
         <geom name="{p}_t_{w['name']}" type="cylinder" size="{r:.5f} {hw:.5f}" quat="0.70710678 0.70710678 0 0"
-              friction="{tmu} 0.005 0.0001" group="{1 if not w.get('mesh') else 3}" rgba="{shown}"/>
+              friction="{tmu} 0.005 0.0001" group="{1 if not vis else 3}" rgba="{shown}"/>
         {vis}
       </body>""")
     if has_weapon(spec):
@@ -246,8 +269,7 @@ def _robot_xml(p, name, spec, ph, pos, yaw, rgba, wcol, P):
         wmask = 5 if P["wpnFloor"] else 1                 # bit 1: robots/walls, bit 4: floor
         wgeoms = "".join(f'<geom name="{p}_c_weapon_{h}" type="mesh" mesh="{_mesh_name(spec, h + ".stl")}" group="3" rgba="0 0 0 0" '
                          f'friction="0.4 0.005 0.0001" contype="{wmask}" conaffinity="{wmask}"/>' for h in W.get("hulls", []))
-        if W.get("mesh"):
-            wgeoms += f'<geom type="mesh" mesh="{_mesh_name(spec, W["mesh"])}" contype="0" conaffinity="0" group="1" rgba="{wcol}"/>'
+        wgeoms += _visual_geoms(spec, W, wcol)
         a = W["axis"]
         weapon = f"""
       <body name="{p}_wpn" pos="{W['axle'][0]} {W['axle'][1]} {W['axle'][2]}">

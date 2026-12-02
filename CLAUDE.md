@@ -136,7 +136,11 @@ INSTALL.md, README.md, requirements*.txt
   This fixed robots "climbing walls in reverse".
 - **robot.json schema** (see `models/robots/apollo/robot.json`):
   - Identity and meshes: `id` (defaults to the folder name), `name`, `class` (3lb/12lb),
-    `mesh_dir`, `visual_mesh`.
+    `mesh_dir`, and either `visual_mesh` (one mesh, drawn in the slot colour: ours grey, theirs
+    blue) or `visual_parts` (`[{mesh, rgba}]`, the robot's real paint). Wheels and the weapon take
+    `mesh` or `visual_parts` the same way.
+  - `team_markers`: body-frame positions of small discs, red for ours and blue for theirs. Painted
+    robots need these, because two identical painted robots are otherwise indistinguishable in 3D.
   - `collision`: `body_hulls`, `wedge_hulls`, `body_boxes`.
   - `footprint`: `x[min,max]`, `half_width`.
   - Mass: `mass_lb`, `chassis_com_cad` (body frame, metres), `chassis_inertia_full` with
@@ -233,6 +237,7 @@ INSTALL.md, README.md, requirements*.txt
   2667 connected components after welding vertices at 4 digits. The **component ids in the script
   depend on that exact welding** (float32 round-trip); the script asserts the key bounding boxes.
 - **CAD fixes:** the right long UHMW stabilizing fork was missing, so the left one (id 1943) is
+  mirrored. The right rear wheel's cleat screws were missing too, so the left ones (7–11) are
   mirrored. Dropped a stray screw (2277) and the spacer where the second fork mounts (1057). Part
   1040 (a TPU piece on one wheel guard only) was kept as-is; its left twin may also be missing.
   There is only the fork config; the CAD had no wedge config.
@@ -268,6 +273,11 @@ INSTALL.md, README.md, requirements*.txt
   - Full spin turns reach ~280°/s with up to 40° of roll.
   - The stabilizing forks touch the floor when it pitches or brakes hard. All of this matches the
     reports.
+- **Paint** (from the team's photo): blue top plates, gold blade, black pulleys, gold front plates
+  and billet back wall, white UHMW/TPU armour (wheel guards, outer guards, forks, uprights,
+  adapters), black CF bottom plate, blue front wheels, white rear wheels with gold cleats,
+  dark-grey electronics, metal fasteners. The palette and part mapping are `PALETTE` / `paint()` in
+  `build_apollo.py`. The visuals are one STL per colour (`apollo_body_<colour>.stl`, etc.).
 - **Visual mesh budget:** exterior parts at full detail; motors, battery and gearboxes ≤ 1500 faces;
   fasteners ~60–200; tiny hidden parts dropped. Body ≈ 171k faces, weapon 14k.
   The user explicitly asked: compress **internal** parts hard and keep exterior quality, because
