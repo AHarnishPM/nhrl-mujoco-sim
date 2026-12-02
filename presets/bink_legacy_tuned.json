@@ -1,0 +1,8 @@
+{
+ "mode": "legacy",
+ "turnKp": 0.0103,
+ "turnKd": 0.002,
+ "speedKp": 0.0111,
+ "hWpn": 0.5,
+ "oWpn": 0.5
+}

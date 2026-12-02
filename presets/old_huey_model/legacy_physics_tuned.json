@@ -1,0 +1,6 @@
+{
+ "mode": "legacy",
+ "turnKp": 0.0145,
+ "turnKd": 0.0018,
+ "speedKp": 0.0145
+}

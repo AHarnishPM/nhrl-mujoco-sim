@@ -1,0 +1,255 @@
+{
+ "name": "Apollo (CRC Kinetic, fork config)",
+ "class": "12lb",
+ "mesh_dir": "../../meshes/apollo",
+ "visual_mesh": "apollo_body.stl",
+ "collision": {
+  "body_hulls": [
+   "col_billet_l0",
+   "col_billet_l1",
+   "col_billet_l2",
+   "col_billet_l3",
+   "col_billet_r0",
+   "col_billet_r1",
+   "col_billet_r2",
+   "col_billet_r3",
+   "col_guard_l0",
+   "col_guard_l1",
+   "col_guard_l2",
+   "col_guard_l3",
+   "col_guard_r0",
+   "col_guard_r1",
+   "col_guard_r2",
+   "col_guard_r3",
+   "col_outer_l0",
+   "col_outer_l1",
+   "col_outer_l2",
+   "col_outer_r0",
+   "col_outer_r1",
+   "col_outer_r2",
+   "col_upright_l",
+   "col_upright_r",
+   "col_top",
+   "col_guardtop",
+   "col_adapter_l",
+   "col_adapter_r"
+  ],
+  "wedge_hulls": [
+   "col_sfork_a",
+   "col_sfork_b",
+   "col_sfork_c",
+   "col_sfork_d",
+   "col_lfork_r0",
+   "col_lfork_r1",
+   "col_lfork_r2",
+   "col_lfork_r3",
+   "col_lfork_r4",
+   "col_lfork_l0",
+   "col_lfork_l1",
+   "col_lfork_l2",
+   "col_lfork_l3",
+   "col_lfork_l4"
+  ],
+  "body_boxes": []
+ },
+ "footprint": {
+  "x": [
+   -0.0889,
+   0.2024
+  ],
+  "half_width": 0.2784
+ },
+ "mass_lb": 12.0,
+ "chassis_com_cad": [
+  0.02803,
+  0.021,
+  0.04077
+ ],
+ "chassis_inertia_full": [
+  0.0807336578139406,
+  0.019972589331456864,
+  0.09539056108778025,
+  0.00429263150128275,
+  -0.00023963794152056538,
+  0.00024418420236142356
+ ],
+ "chassis_mass_nominal": 4.1333,
+ "chassis_inertia_box": [
+  0.25,
+  0.42,
+  0.06
+ ],
+ "extra_masses": [],
+ "wheels": [
+  {
+   "name": "fl",
+   "side": "l",
+   "driven": true,
+   "pos": [
+    0.05042,
+    0.22796,
+    0.03683
+   ],
+   "radius": 0.03683,
+   "half_width": 0.00597,
+   "mass": 0.0433,
+   "mesh": "apollo_wheel_fl.stl",
+   "mesh_offset": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "name": "fr",
+   "side": "r",
+   "driven": true,
+   "pos": [
+    0.05906,
+    -0.2305,
+    0.03683
+   ],
+   "radius": 0.03683,
+   "half_width": 0.00597,
+   "mass": 0.0504,
+   "mesh": "apollo_wheel_fr.stl",
+   "mesh_offset": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "name": "rl",
+   "side": "l",
+   "driven": false,
+   "pos": [
+    -0.0569,
+    0.23127,
+    0.03924
+   ],
+   "radius": 0.03924,
+   "half_width": 0.00635,
+   "mass": 0.0356,
+   "mesh": "apollo_wheel_rl.stl",
+   "mesh_offset": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "name": "rr",
+   "side": "r",
+   "driven": false,
+   "pos": [
+    -0.0569,
+    -0.23127,
+    0.03924
+   ],
+   "radius": 0.03924,
+   "half_width": 0.00635,
+   "mass": 0.0346,
+   "mesh": "apollo_wheel_rr.stl",
+   "mesh_offset": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  }
+ ],
+ "coupling": "XL belt, equal pulleys: rear wheel turns with the front on each side",
+ "drive": {
+  "kv": 1090,
+  "gear": 14,
+  "R": 0.076,
+  "eff": 0.85,
+  "ilim": 35,
+  "battV": 24.0,
+  "tireMu": 1.0,
+  "notes": "BadAss 2320-1090kv (0.056 ohm ph-ph) + Repeat Ultra Mk2 14:1 per side, Repeat AM32 35A ESC; R adds ~0.015 ohm battery + ~0.005 wiring. 6S LiHV 4500 mAh (22.8 V nominal, 26.1 V full) -> 24 V under light load. Urethane front tread, cleated rear."
+ },
+ "weapon": {
+  "type": "vertical",
+  "axle": [
+   0.09411,
+   0.0,
+   0.11976
+  ],
+  "axis": [
+   0,
+   -1,
+   0
+  ],
+  "mass": 1.1459,
+  "inertia": [
+   [
+    0.0012724943141995838,
+    3.556615622385745e-07,
+    -7.910426576587138e-05
+   ],
+   [
+    3.556615622385745e-07,
+    0.00295654529244766,
+    3.6011762248214246e-08
+   ],
+   [
+    -7.910426576587138e-05,
+    3.6011762248214246e-08,
+    0.001890963290770723
+   ]
+  ],
+  "tip_r": 0.1083,
+  "half_width": 0.00476,
+  "hulls": [
+   "col_blade00",
+   "col_blade01",
+   "col_blade02",
+   "col_blade03",
+   "col_blade04",
+   "col_blade05",
+   "col_blade06",
+   "col_blade07",
+   "col_blade08",
+   "col_blade09",
+   "col_blade10",
+   "col_blade11",
+   "col_wpulley_l",
+   "col_wpulley_r"
+  ],
+  "mesh": "apollo_weapon.stl",
+  "kv": 880,
+  "R": 0.034,
+  "ilim": 120,
+  "ratio": 1.43,
+  "drag": 10.6,
+  "throttle_map": [
+   [
+    0.0,
+    0.0
+   ],
+   [
+    0.5,
+    0.795
+   ],
+   [
+    0.6,
+    0.82
+   ],
+   [
+    0.7,
+    0.964
+   ],
+   [
+    0.8,
+    1.0
+   ],
+   [
+    1.0,
+    1.0
+   ]
+  ],
+  "throttle_map_notes": "Spring 2026 frequency test: 50% stick 10,500 rpm, 60% 10,820, 70% 12,720, 80-100% 13,200 (plateau). Sim weapon-power slider = stick %.",
+  "notes": "9 in, 3/8 in steel cross blade 30.999 oz, 153.6 oz in^2 (report) + PA-CF pulleys, Al interfaces, bolts. BadAss 3520-880kv (0.014 ohm) via two J-section poly-V belts, sleeve groove r 0.975 in / pulley groove r 1.407 in -> ~1.43:1. V-Good 120A ESC. Drag fitted to the measured 13,200 rpm plateau (Spring 2026 frequency test)."
+ }
+}

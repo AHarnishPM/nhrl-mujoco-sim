@@ -1,0 +1,479 @@
+# CLAUDE.md — NHRL MuJoCo combat-robot guidance sim
+
+Context file for Claude (or a person) picking up this project. It is a compressed record of the
+original design conversation (Dec 2026, Aaron + Claude): what exists, why it's built the way it
+is, what was measured, and what's still open. Read this first. Then use `README.md` for user-facing
+docs and `INSTALL.md` for setup. The longer write-ups are in `docs/reports/`.
+
+---------------------------------------------------------------------------------------------------
+
+## 1. What this is and who it's for
+
+- **Team:** Combat Robotics at Cornell (CRC), Autonomous subteam. Aaron led it for two years and now
+  supports the new leads. Robots compete at **NHRL** (National Havoc Robot League).
+- **Goal:** a tunable test bench for the team's **autonomous drive logic**. The real pipeline uses an
+  overhead camera, detects both robots, and a Python controller (`ram_ram`) drives our robot into
+  the opponent. The sim lets you compare and tune guidance laws (current PID pointing,
+  proportional navigation (PN), intercept/lead pursuit) against scripted or human-driven
+  opponents, with realistic drive and **weapon-gyro** physics.
+- **Robots:**
+  - Huey: the original 3 lb autonomous robot.
+  - **Bink:** a 3 lb Peter Bar Kit (PBK) vertical spinner, now the main autonomous platform.
+  - **Apollo:** a 12 lb vertical spinner built by the Kinetic subteam.
+- **Two sims exist:**
+  1. `html_sandbox/*.html` is a single-file kinematic browser game, built first. It's for fast
+     what-ifs and has no real physics.
+  2. **The MuJoCo sim (this package)** has a CAD-based robot registry, a motor/ESC/battery model,
+     belts, tires and weapon gyro. It's run from a browser control panel (2D + three.js 3D).
+
+### Aaron's priorities and working style (follow these)
+- **Drive physics plus weapon gyro matter most.** Impact physics doesn't: without modelling armor
+  compression you can't get impacts right, so don't spend effort there. "The only real thing I care
+  about from weapon physics is the gyro that affects drive."
+- Model the weapon as a spinning hinge joint. Belts don't need to be simulated for the weapon (the
+  drive belts are modelled as equality couplings, which is fine).
+- **Don't automate weapon spin-up/down logic.** He wants manual weapon-power sliders (keys Q/E etc.).
+  His real strategy is to lower weapon speed while navigating and raise it before a straight-line
+  attack.
+- 3-minute matches are informational. Evaluate **from a starting state to the first hit or two**,
+  not whole matches.
+- **Stop and let him playtest** before any big retune after a physics/model change.
+- Give frequent short progress updates on long tasks.
+- Ask before spending time on BrettZone match videos (only if the sim looks "super out of whack").
+- He'll provide CAD (Fusion), design reports and BOMs for new robots. Robots come in configs
+  (wedge / fork / hammersaw …) that should become separate selectable robot ids.
+- Accuracy target: "as close to real life as possible" from the BOM, the electronics datasheets and
+  the reports. When a number is a guess, say so (in `robot.json` notes and the README).
+
+---------------------------------------------------------------------------------------------------
+
+## 2. Quick start
+
+```bash
+pip install -r requirements.txt          # mujoco, numpy, scipy, trimesh
+python run.py                            # panel at http://127.0.0.1:8765
+python run.py --config presets/bink_pn_tuned.json
+python -m hueysim.bench --scen bink:turret,box3:evade --secs 30 --seeds 2 --jobs 4
+python -m hueysim.tune --mode pn --budget 60 --jobs 4 --out tuned.json
+python tools/dev/characterize_robot.py apollo        # wheel loads, weapon rpm, top speed, gyro turns
+```
+Tools need `pip install -r requirements-tools.txt` (fast-simplification, Pillow, opencv).
+Tested: Python 3.13, mujoco 4.1.0, numpy 2.5, scipy 1.18, trimesh 5.2.
+On macOS the native `--viewer` needs `mjpython`. The browser 3D view (V key) replaces it.
+
+---------------------------------------------------------------------------------------------------
+
+## 3. Repository map
+
+```
+run.py                      entry: builds Sim, starts Runner thread + HTTP server, optional native viewer
+hueysim/
+  params.py                 every slider (SPEC): key, type, range, default, apply:"reset" (rebuild) vs live
+                            + per-slot physics sliders generated from model.SLOT_KEYS; legacy-key upgrade()
+  model.py                  robot registry (models/robots/*/robot.json), ARENAS, motor/weapon math,
+                            MJCF builder build_xml(P), outline() for 2D drawing, weapon_u() throttle map
+  sim.py                    Sim: build/apply_live/calibrate, camera model, control tick, contact scoring,
+                            hit/flip/energy stats, adaptive timestep, snapshot() for the UI
+  control.py                Python port of the team's ram_ram (PID, Estimator, Ram: legacy/pn/intercept)
+  opponents.py              scripted opponents + keyboard_command() (PVP-aware)
+  server.py                 stdlib ThreadingHTTPServer: UI, /state, /param, /keys, /action, /config,
+                            /scene, /mesh/<id>, /floor/<png>, /vendor/<js>
+  bench.py                  headless scenario evaluation (points/min), sweeps
+  tune.py                   random search + refinement over gains
+  web/index.html            control panel (2D canvas + three.js 3D view); web/vendor = three.js 0.170 (MIT)
+models/
+  robots/<id>/robot.json    bink, bink_noplow, box3, box12 (placeholder), apollo
+  meshes/bink/, meshes/apollo/   visual STLs + convex collision hulls (col_*.stl) + derived json
+  meshes/huey_legacy/       old Huey meshes (unused)
+  textures/nhrl_floor_{3lb,12lb}.png   floors rebuilt from real footage (section 9)
+presets/                    bink_pn_tuned.json, bink_legacy_tuned.json, bink_tuning_raw.json, old_huey_model/
+tools/
+  robot_import/build_apollo.py     CAD STL -> Apollo model (template for future imports)
+  floor_reconstruction/            homography/clean/render helpers used to make the floors
+  make_floor.py                    procedural fallback floor
+  dev/characterize_robot.py        physics sanity check for any robot id
+html_sandbox/               bink_guidance_sim.html (current), huey_guidance_sim.html (older)
+docs/reports/               bink_mujoco_tuning_report.md, huey_html_slider_effects_report.md
+INSTALL.md, README.md, requirements*.txt
+```
+
+---------------------------------------------------------------------------------------------------
+
+## 4. Conventions (get these right or everything breaks)
+
+- **Units:** SI inside MuJoCo; the UI speaks ft, ft/s and deg/s.
+- **Body frame:** +x forward, +y left, +z up. Origin on the floor (z = 0 at the wheel contact).
+- **CAD import frames:**
+  - Fusion STL exports have been in inches. Apollo was x lateral, y up, z forward, so
+    body = (z − z0, x, y − y_ground) × 0.0254 and CAD +x = robot **left**.
+  - Always confirm the frame by checking where the weapon and forks are.
+- **Camera / control frame (matches the real pipeline):**
+  - 700 px = arena width, whatever the arena. That's 87.5 px/ft in the 8 ft cage and 43.75 px/ft
+    in the 16 ft cage.
+  - Image y points down; orientation is CCW in degrees.
+  - `control.PXFT` is a **module attribute** changed by `set_arena_ft()`. Never
+    `from control import PXFT`.
+  - Gains that are per pixel (the speed PIDs) are therefore half as strong in the 16 ft cage.
+    Angle gains are unaffected.
+- **Camera centre ≠ body origin:** `footprint()` gives `cam_offset`, the centre of the footprint
+  bbox, which is what the CV sees.
+- **Slots:** our robot is slot `h` (body name `huey`), the opponent is slot `o` (body `opp`). Every
+  per-robot slider is `h<Key>` / `o<Key>` from `model.SLOT_KEYS`: Mass, BattV, DriveKv, DriveGear,
+  DriveR, DriveEff, DriveIlim, TireMu, WpnKv, WpnR, WpnIlim, WpnRatio, WpnDrag. Picking a robot
+  loads its spec values into that slot (`slot_defaults`). The server returns the changed keys so
+  the UI updates.
+- **Geom naming (scoring depends on it):**
+  - `{p}_c_body_*`, `{p}_c_wedge_*`, `{p}_c_weapon_*` are collision parts, scored as body / wedge /
+    weapon.
+  - `{p}_t_<wheel>` are tire cylinders; `{p}_vis` is the visual mesh.
+  - Joints are `{p}_<wheel>_j` and `{p}_wpn_j`. Actuators are `{p}_drive_l`, `{p}_drive_r`,
+    `{p}_weapon`.
+- **Collision bitmasks:** bit 1 = robots and walls, bit 4 = floor. Floor contype/conaffinity is 4;
+  robot parts default to 5. Weapon geoms are 5 or 1 depending on `wpnFloor` (whether the weapon
+  can touch the floor).
+- **Friction:** MuJoCo takes the **max** of two geoms' frictions, so the floor plane is set very low
+  (0.05) and tire μ lives on the tires. Walls and the roof have `priority=1` so `bodyMu` wins there.
+  This fixed robots "climbing walls in reverse".
+- **robot.json schema** (see `models/robots/apollo/robot.json`):
+  - Identity and meshes: `id` (defaults to the folder name), `name`, `class` (3lb/12lb),
+    `mesh_dir`, `visual_mesh`.
+  - `collision`: `body_hulls`, `wedge_hulls`, `body_boxes`.
+  - `footprint`: `x[min,max]`, `half_width`.
+  - Mass: `mass_lb`, `chassis_com_cad` (body frame, metres), `chassis_inertia_full` with
+    `chassis_mass_nominal` (preferred; scaled with the mass slider), or the `chassis_inertia_box`
+    fallback, plus `extra_masses`.
+  - `wheels[]`: `name`, `side`, `driven`, `pos`, `radius`, `half_width`, `mass`, `mesh`,
+    `mesh_offset`. Non-driven wheels are coupled to the driven wheel on the same side by an
+    equality joint (belt, 1:1).
+  - `drive`: `kv`, `gear`, `R`, `eff`, `ilim`, `battV`, `tireMu`.
+  - `weapon`:
+    - `type` is `vertical` or `none`.
+    - `axle` and `axis` are in the body frame. `[0,-1,0]` means the front of the blade goes up.
+    - Mass properties: `mass`, `inertia` (3×3 about the axle), `tip_r`, `half_width`.
+    - Geometry: `hulls` (in the weapon body frame, origin at the axle) and `mesh`.
+    - Motor: `kv`, `R`, `ilim`, `ratio`, `drag`, and optionally `throttle_map`.
+- **Weapon COM is put exactly on the axle.** The inertial pos is 0. A real 2 mm CAD imbalance at
+  13k rpm would make about 4.7 kN of fake vibration.
+
+---------------------------------------------------------------------------------------------------
+
+## 5. Physics model — what's modelled and the lessons learned
+
+- **Integrator / step:** `implicit` integrator.
+  - Timestep is 0.2 ms when the robots are apart and 0.1 ms within `nearDist` (1.2 ft) of contact.
+  - **Above 0.2 ms the gyro goes numerically unstable.** An early "gyro instability" turned out to
+    be a numerical artifact of `implicitfast` at 0.25 ms.
+  - With these settings the sim runs at about real time with two robots.
+- **DC motor + ESC current limit**, via MuJoCo `general` actuators with affine gain/bias:
+  - torque = eff·G·Kt·(u·V − G·Kt·ω)/R, with Kt = 60/(2π·kv).
+  - `forcerange` = ESC current limit × Kt × G × eff.
+  - u is the control in [−1, 1].
+  - R should include the battery's internal resistance and wiring, not just the motor.
+- **Weapon drag:** linear joint damping, set from "% of no-load speed lost" (`WpnDrag`). Use it to
+  match measured rpm.
+- **`weapon_u(spec, stick)`:** if the spec has a `throttle_map` (stick → fraction of full speed),
+  the slider means stick %. Apollo uses this (measured ESC curve); other robots stay linear.
+- **Gyro:** it isn't scripted. It emerges from rigid-body dynamics of the spinning weapon body.
+  - Rule of thumb: a side lifts when yaw rate × L > m·g·(half track), with L = I·ω.
+  - Turning yaw × lateral L gives a **roll** torque, so one side lifts.
+  - Measured Bink turn cap ≈ 111/(power + 0.011) °/s, i.e. ∝ 1/weapon power. The HTML sandbox
+    uses this formula.
+- **Drive belts:** a rear wheel is equality-coupled to the driven front wheel on the same side.
+  Bink and Apollo are both 1:1.
+- **Calibration** (`Sim.calibrate`, used by intercept and PN for speed/turn scaling): a straight run
+  down the middle fits v(t) = vmax(1 − e^(−t/τ)). The result is capped at the motor no-load speed,
+  so a short run in a big cage doesn't underestimate it. Spin rate is measured with the weapon at
+  the current power. It recalibrates at round reset when its inputs have changed (marked dirty), not
+  on every slider move.
+- **Cage:** closed box: walls 0.6 m (3 lb) / 1.2 m (12 lb), plus an invisible roof. Before this,
+  robots got thrown over 8" walls. Floor: ¾" plywood painted with Behr Pro i300 dead-flat (NHRL
+  wiki).
+- **Scoring is contact-type based** (section 8). Hit detection uses the contact point and parts, a
+  new-contact rising edge (≥ 50 ms gap) and pre-impact velocities from history. An old "hit" check
+  also required closing speed > 1.5 ft/s, which stopped grinding/pushing from being counted as hits.
+- **Bugs already fixed** (don't reintroduce them):
+  - Box opponent with a hidden spinning weapon (gyro slowed its turns). Weapon ctrl is now 0 when
+    there's no weapon.
+  - Weapon drag not applied.
+  - Weapon/floor bitmask.
+  - Hits computed with post-impact velocities.
+  - Tuner overfitting its seeds (always validate on fresh seeds).
+
+---------------------------------------------------------------------------------------------------
+
+## 6. Robots
+
+### Bink (Peter Bar Kit, 3 lb) — `bink`, `bink_noplow`
+- **Sources:**
+  - CAD: PBK kit STEP converted to GLB with cascadio, then meshes and convex hulls.
+  - BOM: `PBK_BOM_Mk1.5.xlsx`.
+  - Battery page: Palm Power 5S 850 mAh, 140 g.
+- **Drive:**
+  - Repeat Drive Max 2100 kv, 27:1, 17T 1:1 belts.
+  - AM32 dual ESC (2–6S), modelled current-limited at **8 A**, R 0.22 Ω, eff 0.85.
+  - 5S at 19.5 V under load.
+  - LEGO tires 37×22 front (driven, r 18.5 mm), 43.2×14 rear (r 21.6 mm). μ 0.8 on painted plywood
+    (estimate).
+- **Weapon:** 2× AR500 90 mm disks, 275 g, Repeat 2836 1800 kv, 45 A ESC, ratio 1.12, drag 10%.
+- **Results:**
+  - Top speed ≈ 9.5 ft/s. Spin ≈ 1400°/s with the weapon off, ~230°/s at 50% weapon.
+  - Weapon ≈ 14,100 rpm at 50%, L ≈ 0.17 N·m·s. Spin-up to 60% does not tip it (max tilt 0.33°).
+- **`bink_noplow`:** same robot without the plow/wedge hulls. Its weapon sticks ~25 mm past the
+  frame.
+- **Box robots:** `box3` is a 3 lb pusher on the Bink drive. `box12` is a 12 lb **placeholder**:
+  made-up 6S gearmotor and r 40 mm wheels.
+
+### Apollo (Kinetic subteam, 12 lb vertical spinner) — `apollo` (fork config)
+- **Sources:**
+  - Fusion STL (ASCII, inches, 1.8 M triangles, one solid). It was too big to upload, so it came in
+    split parts rejoined with `cat`.
+  - `Apollo_BOM_V2.xlsx`, and the Kinetic semester reports for Fall 2025 and Spring 2026.
+  - Manufacturers' pages.
+- **Build:** run `python tools/robot_import/build_apollo.py apollo.stl`. It splits the mesh into
+  2667 connected components after welding vertices at 4 digits. The **component ids in the script
+  depend on that exact welding** (float32 round-trip); the script asserts the key bounding boxes.
+- **CAD fixes:** the right long UHMW stabilizing fork was missing, so the left one (id 1943) is
+  mirrored. Dropped a stray screw (2277) and the spacer where the second fork mounts (1057). Part
+  1040 (a TPU piece on one wheel guard only) was kept as-is; its left twin may also be missing.
+  There is only the fork config; the CAD had no wedge config.
+- **Masses:**
+  - BOM weights where listed. Units in that BOM are mixed oz/g: check the "Weight in 1 Copy [lb]"
+    column.
+  - Everything else is volume × density (steel for small parts, printed ~0.45–0.6 g/cc, urethane
+    1.1), scaled so the total is **12.0 lb**.
+  - Chassis 4.13 kg, weapon 1.15 kg, wheels 35–50 g each.
+- **Load:** **88% front / 12% rear**, which matches the report's "most weight over the front
+  wheels". COM is 16 mm toward the battery side.
+- **Weapon:**
+  - Blade: 3/8" **steel** cross blade, 878.8 g (implied density 7.85). I_axial is 2.96e-3 kg·m²
+    with pulleys, bolts and interfaces; the blade alone is 2.81e-3, matching the report's
+    153.6 oz·in².
+  - tip_r 108 mm.
+  - Motor: BadAss 3520-880 kv, 0.014 Ω. Modelled R 0.034 incl. battery and wiring. V-Good 120 A.
+  - Belt ratio **1.43** from the CAD grooves (sleeve r 0.975", pulley r 1.407"). The reports say
+    the pulleys were later enlarged and the belts inverted, so the real ratio may differ.
+  - Drag 10.6% fitted to the measured **13,200 rpm** plateau.
+- **Throttle map** (Spring 2026 frequency test): stick 50% → 10,500 rpm, 60% → 10,820, 70% → 12,720,
+  80–100% → 13,200. **They compete at 60%.**
+- **Drive:**
+  - Per side: BadAss 2320-1090 kv (0.056 Ω, modelled R 0.076) + Repeat Ultra Mk2 **14:1** on the
+    front wheel. Rear wheel belted 1:1. Repeat AM32 35 A ESC.
+  - Battery: GNB 6S LiHV 4500 (22.8 V nominal, 26.1 V full), modelled at 24 V.
+  - Front urethane tread r 1.45"; rear cleated r 1.545" (cleat tips). μ 1.0 (guess).
+- **Sim behaviour:**
+  - Top speed 23.6 ft/s (16 mph) at no load. **Open question:** the Fall report says "over 8 mph".
+    If the real robot is ~8–10 mph, lower kv/voltage or raise the gear ratio.
+  - 0→90% weapon in ~2.9 s.
+  - L ≈ 3.3 N·m·s at 60% stick (≈ 17× Bink). A side lifts above ~210°/s of yaw.
+  - Full spin turns reach ~280°/s with up to 40° of roll.
+  - The stabilizing forks touch the floor when it pitches or brakes hard. All of this matches the
+    reports.
+- **Visual mesh budget:** exterior parts at full detail; motors, battery and gearboxes ≤ 1500 faces;
+  fasteners ~60–200; tiny hidden parts dropped. Body ≈ 171k faces, weapon 14k.
+  The user explicitly asked: compress **internal** parts hard and keep exterior quality, because
+  earlier over-decimation let wheels poke through the guards.
+
+### Adding a new robot (procedure that worked)
+1. **Ask for CAD:** STEP or STL, **one file per config with all components visible**, plus the
+   design report and BOM.
+   - Fusion: File → Export, or right-click the top component → Save as STL.
+   - Watch for one-sided drivetrains and hidden parts; mirror them if needed.
+2. **Survey the parts:**
+   - Weld vertices and split into connected components.
+   - List components by volume and bbox. Render top/side/iso views (a numpy z-buffer renderer, or
+     `MUJOCO_GL=egl` with `mujoco.Renderer`).
+   - Identify the weapon, uprights, wheels (treads/cores/hubs), plates, battery, motors,
+     wedges/forks.
+   - Find the ground (lowest tread point) and the forward direction.
+3. **Masses:** use BOM masses; estimate the rest; scale to the weigh-in weight. Compute chassis
+   COM and full inertia, weapon inertia about the axle, and per-wheel masses.
+4. **Collision:**
+   - Convex hulls per part, slabbed along the long axis for concave parts. Wedge/fork parts go in
+     `wedge_hulls`.
+   - Weapon hulls are angular sectors of the blade (they keep the gaps between cross arms).
+5. **Motors:** look up every motor (kv, Rm), ESC current and battery. Measure belt/pulley ratios
+   from the CAD groove radii. Fit weapon drag to any measured rpm.
+6. **Verify:**
+   - Run `tools/dev/characterize_robot.py <id>`: wheel load split, rpm vs throttle, spin-up time,
+     top speed, turn rate and roll vs weapon power.
+   - Load it in the panel (2D outline + 3D).
+   - Compare everything with the reports and tell the user which numbers are guesses.
+7. Make each config its own robot id (for example `apollo_wedge`, `jormungandr_hammersaw`).
+
+**Pending import:** Jörmungandr (12 lb) has wedge / wall / hammersaw configs and possibly a
+one-sided drive in the CAD. Aaron was exporting it from Fusion web.
+
+---------------------------------------------------------------------------------------------------
+
+## 7. Control / guidance knowledge
+
+- **Real pipeline model (in `Sim.camera_bots`):**
+  - 120 fps default, 80 ms latency, 1 px position noise, 1.5° orientation noise, 2% dropout.
+  - A bbox is reported. The camera point is the footprint centre.
+- **`control.Ram`:** Python port of the team's `ram_ram` (files pid.py, ram_helper.py, ram.py in
+  their repo). The core is a turn PID on the error angle and a speed PID on distance.
+  - Recovery / wall-escape sequence (`recovery` slider = their `can_recover`).
+  - Mixers: their arcade mixer, plus optional turn-priority blending (`tp`).
+- **Estimator:** least-squares velocity over `velWin` ms (needs ≥ 3 points). Both robots are
+  predicted forward by `latComp` ms.
+- **PN:**
+  - Formulas:
+    - LOS rate λ̇ = (r × v_rel)/|r|²; closing speed Vc.
+    - Simple form ω = N·λ̇. The "true" form is N·Vc·λ̇/v (toggle `trueForm`, floor `vmin`).
+    - Blended with pointing: weight is `alignFar` far away, ramping to full pointing inside
+      `rNear`.
+    - PN fades out inside `pnOff` and is at full strength beyond `pnFull`. Its turn command is
+      capped at `pnMax`, and it's only active while |err| < `cutoff`.
+    - Speed ∝ cos(err)^`speedExp`.
+  - **Close-range bug, fixed:** λ̇ ∝ 1/r saturated the turn near contact. With turn-priority mixing
+    this zeroed forward speed, so the robot veered and slowed right before impact. The fix is the
+    fade-out plus the cap.
+- **Theory takeaways** (from the conversation):
+  - Required lateral-acceleration ratio ≈ N/(N−2).
+  - Pursuing the intercept point is not "locked in". PN steers on LOS rotation and corrects
+    continuously.
+  - Against frantic jinkers, PN's benefit shrinks: use a short velocity window and a modest N.
+  - A ~20% maneuverability edge helps PN close.
+- **Findings:**
+  - Sim (HTML sandbox, old Huey guesses): latency compensation matched to the true delay, a
+    well-tuned pointing PID and a high speed gain give most of the improvement. PN at N ≈ 1.5
+    mostly helps vs orbit/sidestep targets. Latency is the single biggest factor; performance
+    collapses past ~100 ms. See `docs/reports/huey_html_slider_effects_report.md`.
+  - MuJoCo Bink with gyro: **PN's lead term is useless.** The tuner drove N → 0.1, because gyro
+    caps turning at ~200°/s with the weapon up.
+  - Validated points/min:
+    - Retuned legacy 19.0 ± 0.5
+    - Tuned PN 18.4 ± 0.5
+    - Old gains 16.4
+    - Old PN defaults 8.6
+  - Legacy wins vs wedge opponents; PN wins vs crossing targets (circling box 16.5 vs ~6.8). See
+    `docs/reports/bink_mujoco_tuning_report.md`.
+- **Tuned gains:**
+  - Legacy: turnKp 0.0103, turnKd 0.002, speedKp 0.0111. Slider defaults still hold the team's
+    current gains (0.008 / 0.0005 / 0.003); the tuned set is a preset.
+  - PN (built-in default): pnTurnKp 0.0155, pnTurnKd 0.0007, pnSpeedKp 0.014, N 0.1, alignFar 0.33,
+    cutoff 118, velWin 110, latComp 70, speedExp 1.1, tp 0.3.
+- **Real-robot next steps suggested:**
+  - Measure the pipeline latency (LED toggle filmed by the overhead camera).
+  - Try the `bink_legacy_tuned` gains.
+  - Model the weapon-speed switching strategy and retune.
+  - Consider a hybrid: legacy vs wedges, PN vs crossing targets.
+- These gains were tuned for Bink in the 3 lb cage. **Nothing has been tuned for Apollo or the 12 lb
+  cage yet.**
+
+---------------------------------------------------------------------------------------------------
+
+## 8. Scoring, bench and tuning methodology
+
+- **Contact classes:** ours → theirs, by part (weapon / wedge / body). Defaults:
+
+  | Contact | Points | Slider |
+  | --- | --- | --- |
+  | Our weapon → their body | +1 | `sWB` |
+  | Our weapon → their weapon or wedge | +0.5 | `sWC` |
+  | Wedge on wedge | +0.25 | `sEE` |
+  | Our wedge → their body | +0.25 | `sEB` |
+  | Their weapon → our wedge | −0.5 | `sTE` |
+  | Their weapon → our body | −1 | `sTB` |
+  | Everything else | 0 | |
+
+- A new event needs a ≥ 50 ms gap for that pair. A round ends at a ±1 event, after `roundEvents`
+  (2) scoring events, or after a 6 s timeout.
+- **Why partial credits:** the pre-tuning contact survey showed wedge-on-wedge was the first contact
+  in 65–78% of Bink-vs-Bink rounds, and a clean weapon-on-body hit in only 5–9%. Scoring only clean
+  hits would have made the tuner blind.
+- **Bench scenarios** (equal weight):
+  - `bink`: turret / advance / juke / evade
+  - `bink_noplow`: turret / juke / jink
+  - `box3`: still / evade / circle
+- **Scripted opponents:** keyboard, still, circle (orbit at 2.2 ft), jink, turret / advance / juke
+  (0.2 s reaction), evade (0.25 s reaction), wall avoidance. A perfect evader and a wall-hugging
+  circler were unrealistic and were replaced.
+- **Tuning:**
+  - Random search, then local refinement around the best four.
+  - Common random numbers (same seeds per candidate).
+  - Validate the top candidates on unseen seeds and report mean ± SE.
+  - Weapons were held at a constant 50% for tuning (Aaron's choice; varying it comes later).
+
+---------------------------------------------------------------------------------------------------
+
+## 9. Arenas and floors
+
+- `ARENAS`:
+  - `3lb`: NHRL 8'×8' cage.
+  - `12lb`: NHRL 16'×16' cage (the 30 lb cage, also used for 12 lb).
+- **Floor textures (2048 px) were rebuilt from real footage**, with logos as they appear on the
+  real floor:
+  - **3 lb:** from Aaron's top-down match video (`huey_vs_prince_trimmed.mp4`). Each pixel is the
+    median over 2 fps frames, which removes moving robots. For the housebot's corner, only frames
+    after it moved were used. Lighting was normalized, then the floor was rectified.
+  - **12 lb "Pro Tour":** from one perspective photo. Homography solved from the floor edges plus
+    the floor's 180° symmetry pairs. The corner logo groups have 4-fold rotational symmetry, so
+    each was rebuilt from a consensus of all 4 instances. The small corner PRO TOUR is a scaled
+    copy of the centre one.
+  - **Both:** pixels were classified into paint colours (floor gray, white, teal, pink, navy) after
+    lighting normalization. Debris and scuffs were removed, then everything was re-rendered with
+    unwashed colours, anti-aliasing and seams.
+- **Start corners:** pink (top-left in the 2D view) for us, teal (bottom-right) for the opponent.
+  Spawns follow this.
+- Helpers are in `tools/floor_reconstruction/`. Claude must not draw logos itself; only images the
+  user supplies (photos, logo PNGs) can be used.
+
+---------------------------------------------------------------------------------------------------
+
+## 10. UI / server notes
+
+- **Panel:** sliders are auto-generated from `/spec`. "reset"-class params (robot types, arena,
+  mass, wpnFloor) rebuild the model at the next reset. Changing robot or arena auto-resets.
+- **Keys:**
+  - Space pauses; Enter resets; V toggles 2D/3D.
+  - Opponent driver = You: arrows/WASD + Shift + Q/E (Q/E adjust the robot you drive).
+  - **PVP** (Our logic = Manual and Opponent driver = You): ours = WASD, Left Shift, Q/E;
+    opponent = arrows, Right Shift, `,`/`.`.
+  - Shift keys are sent as `shiftleft` / `shiftright` (from `e.code`).
+- **3D view:**
+  - Reads `/scene` once per model version. `/mesh/<id>` sends binary vertex/face data straight from
+    the compiled MuJoCo model.
+  - `/state?poses=1` sends geom poses each frame. Poses are suppressed if the model version changed
+    since the scene was loaded, and the UI then refetches.
+  - Visible-geom colour comes from the **material** rgba when the geom has a material.
+- **Native viewer:** the `launch_passive` viewer cannot swap models, and relaunching it crashed on
+  macOS. It now shows only the starting model and closes itself when the model changes.
+- **Snapshots:** each one includes per-robot 2D outlines (2D convex hulls of the collision hulls,
+  cached per robot), so new robots draw correctly with no UI code changes.
+- **Old settings files** (single global physics keys, `oppType`) still load via `params.upgrade()`.
+
+---------------------------------------------------------------------------------------------------
+
+## 11. HTML sandbox (`html_sandbox/bink_guidance_sim.html`)
+
+- Single-file kinematic game; runs in any browser.
+- Our robot runs a JS port of `ram_ram` with PN / intercept modes, the estimator and scripted
+  opponents. Stats are push/min based.
+- Bink numbers:
+  - bV 9.5 ft/s, bW 1400°/s, first-order lag τ 0.23 s.
+  - R = 0.36·PXFT body radius; weapon arc ±20°; 120 fps.
+- Weapon power sliders `hWpn` / `oWpn` (default 0.6). The turn rate is capped by
+  `turnCap(p) = min(bW, gyroK/(p + 0.011))` with gyroK 111 (fitted from MuJoCo). Q/E change the
+  opponent's weapon.
+- `huey_guidance_sim.html` is the older Huey version that the slider report was made with.
+
+---------------------------------------------------------------------------------------------------
+
+## 12. Open questions / TODO
+
+- **Apollo:**
+  - Top speed: sim says 23.6 ft/s at no load; the report says "over 8 mph". Needs a real
+    measurement.
+  - Tire μ is guessed (1.0).
+  - Weapon ratio after the pulley enlargement is unknown.
+  - Part 1040 is asymmetric.
+- **Box12** is a placeholder. Replace it with real 12 lb robots: Jörmungandr configs pending, and
+  possibly an Apollo variant without the short forks (the team removed them at competition).
+- **No tuning yet** for 12 lb robots or the 16 ft cage. Per-pixel gains change meaning there
+  (section 4).
+- **Weapon-speed switching:** lower while navigating, raise to attack. It should be modelled
+  (manual sliders exist), then gains retuned.
+- **Measure on the real robots:** pipeline latency, NHRL-floor tire μ, gyro-limited turn rate vs
+  weapon power, top speeds. These are the inputs that move the optimal gains most.
+- **Impact/damage modelling** is deliberately out of scope (section 1).

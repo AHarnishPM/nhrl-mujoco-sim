@@ -1,0 +1,21 @@
+{
+ "tuned_pn_raw": {
+  "mode": "pn",
+  "pnTurnKp": 0.015461,
+  "pnTurnKd": 0.000677,
+  "pnSpeedKp": 0.013929,
+  "N": 0.139912,
+  "alignFar": 0.326069,
+  "cutoff": 117.974907,
+  "velWin": 108.343536,
+  "latComp": 68.686107,
+  "speedExp": 1.096969,
+  "tp": 0.293407
+ },
+ "tuned_legacy_raw": {
+  "mode": "legacy",
+  "turnKp": 0.010256,
+  "turnKd": 0.002,
+  "speedKp": 0.011084
+ }
+}

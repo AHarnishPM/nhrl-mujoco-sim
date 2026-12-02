@@ -1,0 +1,786 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Bink Guidance Sandbox — ram_ram vs PN</title>
+<style>
+  html,body{margin:0;height:100%;background:#14161b;color:#dde1ea;font:12px/1.35 system-ui,-apple-system,Segoe UI,sans-serif}
+  body{display:flex;overflow:hidden}
+  #left{flex:1;display:flex;align-items:center;justify-content:center;min-width:0}
+  canvas{width:min(96vh,calc(100vw - 420px));height:min(96vh,calc(100vw - 420px));background:#22252d;border-radius:6px;box-shadow:0 0 0 1px #333}
+  #side{width:390px;overflow-y:auto;padding:10px 14px 30px;background:#1a1d23;border-left:1px solid #2c2f36;box-sizing:border-box}
+  h1{font-size:14px;margin:2px 0 6px}
+  h2{font-size:12px;margin:14px 0 6px;color:#8fc4ff;border-bottom:1px solid #2f333b;padding-bottom:3px;text-transform:uppercase;letter-spacing:.04em}
+  .row{display:grid;grid-template-columns:170px 1fr 46px;align-items:center;gap:6px;margin:3px 0}
+  .row input[type=range]{width:100%}
+  .row.sel{grid-template-columns:110px 1fr}
+  .row.sel select{width:100%;min-width:0}
+  .val{text-align:right;font-variant-numeric:tabular-nums;color:#fff}
+  select,button{background:#2a2e37;color:#dde1ea;border:1px solid #444a55;border-radius:4px;padding:3px 6px;font:inherit}
+  button{cursor:pointer;margin-right:4px}
+  button:hover{background:#343945}
+  label.chk{display:flex;gap:6px;align-items:center;margin:4px 0}
+  .help{color:#99a0ad;font-size:11px;margin:4px 0}
+  #hud{font:11px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;background:#101216;border:1px solid #2c2f36;border-radius:4px;padding:6px 8px;white-space:pre;margin-top:6px}
+  table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;margin-top:4px}
+  td,th{padding:2px 4px;text-align:right;border-bottom:1px solid #2c2f36;font-weight:normal}
+  th{color:#99a0ad}
+  td:first-child,th:first-child{text-align:left}
+  tr.active td{color:#ffd479}
+</style>
+</head>
+<body>
+<div id="left"><canvas id="c" width="700" height="700"></canvas></div>
+<div id="side">
+  <h1>Bink guidance sandbox</h1>
+  <div class="help">You drive the <b style="color:#6fb3ff">blue</b> bot: arrows / WASD (Shift = half power). Our Bink (<b style="color:#ff6b6b">red weapon</b>) runs the selected logic. Both robots are Bink, with identical drive taken from the MuJoCo model (weapon at 60%, gyro included).
+  Q / E = lower / raise your weapon power. Space = pause · Enter = reset round. Arena is 8×8 ft (700 px, same as ARENA_WIDTH). A <i>hit</i> = contact within ±20° of our weapon while closing &gt; 1.5 ft/s. <i>Impact</i> = closing speed at the hit; <i>push</i> = Huey's approach speed minus the opponent's (net momentum toward them). PN defaults were auto-tuned against all scripted opponents.</div>
+  <div>
+    <button id="bReset">Reset round</button><button id="bStats">Reset stats</button><button id="bPause">Pause</button>
+  </div>
+  <div id="hud"></div>
+  <h2>Stats (per mode)</h2>
+  <table id="stats"></table>
+  <div id="controls"></div>
+</div>
+
+<script>
+'use strict';
+// ============================================================================
+// Constants / helpers
+// ============================================================================
+const ARENA = 700;              // px, matches ARENA_WIDTH
+const PXFT = ARENA / 8;         // 87.5 px per ft
+const R = 0.36 * PXFT;          // body "radius": Bink is ~8.7 in long (rear tire to weapon tip), ~9.4 in wide at the plow
+const DEG = Math.PI / 180;
+const PHYS_DT = 1 / 240;
+const HAS_DOM = typeof document !== 'undefined';
+
+const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
+const wrapPi = a => { a = (a + Math.PI) % (2 * Math.PI); if (a < 0) a += 2 * Math.PI; return a - Math.PI; };
+const gauss = () => { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
+const toFloat = (x, fb = 0) => { const v = Number(x); return Number.isFinite(v) ? v : fb; };
+const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+
+// ============================================================================
+// Parameters (sliders)
+// ============================================================================
+const UI = [
+  { sec: 'Controller' },
+  { sel: 'mode', label: 'Our Bink logic', def: 'legacy', opts: [['legacy', 'Current (ram_ram port)'], ['pn', 'PN + pointing'], ['intercept', 'Intercept (lead pursuit)']] },
+  { sel: 'opp', label: 'Opponent', def: 'keyboard', opts: [['keyboard', 'You (arrows / WASD)'], ['jink', 'Script: random jinks'], ['evade', 'Script: sidestep evader (250 ms reaction)'], ['circle', 'Script: orbit arena center'], ['turret', 'Script: turret (faces you, holds still)'], ['advance', 'Script: faces you + advances'], ['juke', 'Script: faces you, jukes when you close in']] },
+  { chk: 'recovery', label: 'Recovery / wall-escape logic (can_recover)', def: true },
+  { k: 'turnKp', label: 'turn_pid kp (per deg)', min: 0, max: 0.03, step: 0.0005, def: 0.008 },
+  { k: 'turnKd', label: 'turn_pid kd', min: 0, max: 0.002, step: 0.00005, def: 0.0005 },
+  { k: 'speedKp', label: 'speed_pid kp (per px)', min: 0.001, max: 0.02, step: 0.0005, def: 0.003 },
+  { k: 'tp', label: 'Turn-priority mixing amount (PN & intercept; 0 = your mixer)', min: 0, max: 1, step: 0.05, def: 0 },
+
+  { sec: 'Weapon power (a spinning weapon limits turning: gyro)' },
+  { k: 'hWpn', label: 'Our Bink weapon power', min: 0, max: 1, step: 0.05, def: 0.6 },
+  { k: 'oWpn', label: 'Opponent weapon power (Q / E keys)', min: 0, max: 1, step: 0.05, def: 0.6 },
+  { k: 'gyroK', label: 'Gyro limit K: max turn ≈ K / (power + 0.011) °/s', min: 20, max: 400, step: 1, def: 111 },
+
+  { sec: 'PN tuning' },
+  { k: 'pnTurnKp', label: 'Pointing kp (per deg)', min: 0, max: 0.03, step: 0.0005, def: 0.01 },
+  { k: 'pnTurnKd', label: 'Pointing kd', min: 0, max: 0.002, step: 0.00005, def: 0.00055 },
+  { k: 'pnSpeedKp', label: 'Speed kp (per px)', min: 0.001, max: 0.03, step: 0.0005, def: 0.0075 },
+  { k: 'N', label: 'N (navigation gain)', min: 0, max: 8, step: 0.1, def: 1.5 },
+  { chk: 'trueForm', label: 'ω = N·Vc·λ̇ / v   (off: ω = N·λ̇)', def: false },
+  { k: 'vmin', label: 'v floor in divisor (ft/s)', min: 0.5, max: 6, step: 0.1, def: 2 },
+  { k: 'alignFar', label: 'Pointing weight (far)', min: 0, max: 1, step: 0.01, def: 0.67 },
+  { k: 'rNear', label: 'Full pointing inside (ft)', min: 0.3, max: 4, step: 0.1, def: 1.0 },
+  { k: 'rFar', label: 'Far weight beyond (ft)', min: 0.5, max: 8, step: 0.1, def: 3.4 },
+  { k: 'pnOff', label: 'PN fades out inside (ft)', min: 0, max: 3, step: 0.05, def: 0 },
+  { k: 'pnFull', label: 'PN full strength beyond (ft)', min: 0.5, max: 5, step: 0.05, def: 1.6 },
+  { k: 'pnMax', label: 'Max |PN turn command|', min: 0.1, max: 1, step: 0.05, def: 0.85 },
+  { k: 'cutoff', label: 'PN only if |err| < (deg)', min: 20, max: 180, step: 1, def: 60 },
+  { k: 'speedExp', label: 'Speed ∝ cos(err)^p, p', min: 0, max: 3, step: 0.1, def: 2 },
+
+  { sec: 'Intercept tuning (uses the Controller PID gains)' },
+  { k: 'icptK', label: 'Assumed own speed (× vmax)', min: 0.3, max: 1.5, step: 0.05, def: 1.0 },
+  { k: 'icptMaxT', label: 'Max lookahead (s)', min: 0.1, max: 2, step: 0.05, def: 0.8 },
+  { chk: 'icptContact', label: 'Solve for contact distance (not centers)', def: true },
+
+  { sec: 'Estimation (PN & intercept)' },
+  { k: 'velWin', label: 'Velocity fit window (ms)', min: 30, max: 400, step: 10, def: 80 },
+  { k: 'latComp', label: 'Latency compensation (ms)', min: 0, max: 250, step: 5, def: 100 },
+  { k: 'calK', label: 'ω→turn calibration (× true)', min: 0.5, max: 1.5, step: 0.05, def: 1.0 },
+
+  { sec: 'Bink drivetrain (both robots, from the MuJoCo model)' },
+  { k: 'bV', label: 'Top speed (ft/s)', min: 3, max: 16, step: 0.5, def: 9.5 },
+  { k: 'bW', label: 'Spin rate per unit turn, weapon off (deg/s)', min: 180, max: 2000, step: 10, def: 1400 },
+  { k: 'bTau', label: 'Response time const (s)', min: 0.03, max: 0.5, step: 0.01, def: 0.23 },
+
+
+  { sec: 'Camera / sensing' },
+  { k: 'fps', label: 'Control rate / camera fps', min: 15, max: 240, step: 1, def: 120 },
+  { k: 'latency', label: 'Pipeline latency (ms)', min: 0, max: 250, step: 5, def: 80 },
+  { k: 'posNoise', label: 'Position noise σ (px)', min: 0, max: 10, step: 0.5, def: 1 },
+  { k: 'oriNoise', label: 'Orientation noise σ (deg)', min: 0, max: 10, step: 0.5, def: 1.5 },
+  { k: 'dropout', label: 'Detection dropout (%)', min: 0, max: 30, step: 1, def: 2 },
+
+  { sec: 'Sim' },
+  { k: 'simSpeed', label: 'Sim speed (× real time)', min: 0.1, max: 1, step: 0.05, def: 1 },
+  { chk: 'trails', label: 'Trails', def: true },
+  { chk: 'ghost', label: 'Show what the camera sees (latency + noise)', def: true },
+  { chk: 'autoReset', label: 'Auto-reset round after a hit', def: false },
+  { chk: 'randomSpawn', label: 'Random spawn positions', def: true },
+];
+const P = {};
+for (const u of UI) { const key = u.k || u.sel || u.chk; if (key) P[key] = u.def; }
+
+// ============================================================================
+// Port of pid.py
+// ============================================================================
+class PIDController {
+  constructor(kp, ki, kd, lo = -1, hi = 1, maxWindup = 0.5) {
+    Object.assign(this, { kp, ki, kd, lo, hi, maxWindup }); this.prev_error = 0; this.integral = 0;
+  }
+  update(error, dt) {
+    if (dt <= 0) return 0;
+    const p = this.kp * error;
+    this.integral = clamp(this.integral + error * dt, -this.maxWindup, this.maxWindup);
+    const i = this.ki * this.integral;
+    const d = this.kd * (error - this.prev_error) / dt;
+    this.prev_error = error;
+    return clamp(p + i + d, this.lo, this.hi);
+  }
+  reset() { this.prev_error = 0; this.integral = 0; }
+}
+
+// ram_helper.py
+const mixSpeedTurn = (speed, turn) => [clamp(speed - turn, -1, 1), clamp(speed + turn, -1, 1)];
+// New: keep the turn, give forward whatever headroom is left
+const mixTurnPriority = (speed, turn) => { turn = clamp(turn, -1, 1); const m = 1 - Math.abs(turn); const f = clamp(speed, -m, m); return [f - turn, f + turn]; };
+
+// ============================================================================
+// Velocity / heading-rate estimator (used only by PN & intercept modes)
+// ============================================================================
+class Estimator {
+  constructor() { this.h = []; this.e = []; this.ua = null; this.lastRaw = null; }
+  add(t, bots) {
+    if (bots.huey) {
+      const raw = bots.huey.orientation * DEG;
+      this.ua = this.ua === null ? raw : this.ua + wrapPi(raw - this.lastRaw);
+      this.lastRaw = raw;
+      this.h.push({ t, x: bots.huey.center[0], y: bots.huey.center[1], a: this.ua });
+    }
+    if (bots.enemy) this.e.push({ t, x: bots.enemy.center[0], y: bots.enemy.center[1] });
+    const cut = t - 1;
+    while (this.h.length && this.h[0].t < cut) this.h.shift();
+    while (this.e.length && this.e[0].t < cut) this.e.shift();
+  }
+  static slope(pts, key) {
+    const n = pts.length; if (n < 2) return 0;
+    let mt = 0, mv = 0; for (const p of pts) { mt += p.t; mv += p[key]; } mt /= n; mv /= n;
+    let num = 0, den = 0; for (const p of pts) { const dt = p.t - mt; num += dt * (p[key] - mv); den += dt * dt; }
+    return den > 1e-12 ? num / den : 0;
+  }
+  window(buf, now, w) { let pts = buf.filter(p => p.t >= now - w); if (pts.length < 2) pts = buf.slice(-2); return pts; }
+  state(now, w) {
+    if (!this.h.length || !this.e.length) return null;
+    const hp = this.window(this.h, now, w), ep = this.window(this.e, now, w);
+    const hl = this.h[this.h.length - 1], el = this.e[this.e.length - 1];
+    const S = Estimator.slope;
+    return {
+      h: { x: hl.x, y: hl.y, a: hl.a, t: hl.t, vx: S(hp, 'x'), vy: S(hp, 'y'), w: S(hp, 'a') },
+      e: { x: el.x, y: el.y, t: el.t, vx: S(ep, 'x'), vy: S(ep, 'y') },
+    };
+  }
+}
+
+// ============================================================================
+// Port of ram.py (Ram class). Faithful except: sim clock instead of time.time(),
+// and computeCommand() dispatches to PN / intercept when those modes are selected.
+// ============================================================================
+class Ram {
+  constructor(bots, now) {
+    this.HISTORY_BUFFER = 20; this.DANGER_ZONE = 55; this.MAX_SPEED = 1; this.MAX_TURN = 1;
+    this.ARENA_WIDTH = 700; this.TOLERANCE = 10;
+    this.BACK_UP_SPEED = -0.7; this.BACK_UP_TURN = 0; this.FORWARD_SPEED = 0.7; this.FORWARD_TURN = 0;
+    this.LEFT_SPEED = 0.7; this.LEFT_TURN = -0.7; this.RIGHT_SPEED = 0.7; this.RIGHT_TURN = 0.7;
+    this.BACK_UP_THRESHOLD = 10; this.EDGE_THRESHOLD = 5;
+    this.RECOVERY_SPEED_VALUES = [-0.7 * 0.8, 0.7 * 0.8, 0.7 * 0.8, 0.7 * 0.8];
+    this.RECOVERY_TURN_VALUES = [0, -0.7, 0.7, 0];
+    this.USE_PID = true; this.is_recovering = false; this.is_backing = false;
+    this.reverse = 0; this.recovery_step = 0; this.against_wall = ''; this.moving_forward = -1;
+
+    this.huey_position = bots.huey && bots.huey.center ? [...bots.huey.center] : [350, 350];
+    this.huey_old_position = [...this.huey_position];
+    this.huey_orientation = bots.huey && bots.huey.orientation != null ? bots.huey.orientation : 0;
+    this.enemy_position = bots.enemy && bots.enemy.center ? [...bots.enemy.center] : [0, 0];
+    this.huey_girth = bots.huey ? dist(bots.huey.bbox[1], bots.huey.bbox[0]) / 2 : 67;
+
+    this.huey_old_speed = 0; this.huey_old_turn = 0; this.left = 0; this.right = 0;
+    this.huey_pos_count = 1;
+    this.huey_previous_positions = [[...this.huey_position]];
+    this.huey_previous_orientations = [this.huey_orientation];
+    this.enemy_previous_positions = [[...this.enemy_position]];
+    this.old_time = now; this.delta_t = 0.001;
+    this.turn_pid = new PIDController(0.008, 0, 0.0005);
+    this.speed_pid = new PIDController(0.003, 0, 0);
+    this.recovering_until = 0; // python sets 2.0 but compares to epoch time.time(), i.e. effectively 0
+    this.recover_speed = 0.5; this.recover_turn = 0.5;
+
+    this.est = new Estimator();
+    this.state = 'ATTACK'; this.dbg = {};
+  }
+
+  huey_move(speed, turn) {
+    speed = clamp(toFloat(speed, 0), -1, 1); turn = clamp(toFloat(turn, 0), -1, 1);
+    const tp = P.mode === 'legacy' ? 0 : P.tp;
+    const a = mixSpeedTurn(speed, turn), b = mixTurnPriority(speed, turn);
+    const l = (1 - tp) * a[0] + tp * b[0], r = (1 - tp) * a[1] + tp * b[1];
+    this.left = l; this.right = r;
+    return { left: l, right: r, speed, turn };
+  }
+
+  recovery_sequence(now) {
+    this.recovery_step += 1;
+    this.recovering_until = now + 0.35 + Math.random() * 0.25;
+    this.recover_speed = this.RECOVERY_SPEED_VALUES[this.recovery_step % 4];
+    this.recover_turn = this.RECOVERY_TURN_VALUES[this.recovery_step % 4];
+  }
+
+  check_previous_position_and_orientation(can_recover) {
+    if (!can_recover) { this.is_recovering = false; this.is_backing = false; this.moving_forward = 0; return false; }
+    let counter_pos = 0; const [xc, yc] = this.huey_position;
+    for (const p of this.huey_previous_positions) if (Math.hypot(xc - p[0], yc - p[1]) < this.TOLERANCE) counter_pos++;
+    if (counter_pos >= this.BACK_UP_THRESHOLD) { this.is_recovering = true; this.is_backing = false; return true; }
+    this.is_recovering = false; this.is_backing = false; return false;
+  }
+
+  check_arena_edge(can_recover) {
+    if (!can_recover) { this.is_recovering = false; this.is_backing = false; this.moving_forward = 0; return 0; }
+    let cp = 0, co = 0; const [xc, yc] = this.huey_position;
+    for (const p of this.huey_previous_positions) if (xc === p[0] && yc === p[1]) cp++;
+    for (const o of this.huey_previous_orientations) if (o === this.huey_orientation) co++;
+    this.reverse = 1;
+    const BT = this.BACK_UP_THRESHOLD, ET = this.EDGE_THRESHOLD, o = this.huey_orientation, g = this.huey_girth;
+    if (cp < BT && cp >= ET * 2 && co < BT && co >= ET * 2) this.reverse = -1;
+    if (cp < BT && cp >= ET && co < BT && co >= ET) {
+      let fwd = null;
+      if (this.huey_position[0] < g) { this.against_wall = 'LEFT'; fwd = (0 <= o && o < 45) || (315 < o && o <= 359); }
+      else if (this.huey_position[0] > 700 - g) { this.against_wall = 'RIGHT'; fwd = 135 < o && o <= 225; }
+      else if (this.huey_position[1] < g) { this.against_wall = 'TOP'; fwd = 225 < o && o <= 315; }
+      else if (this.huey_position[1] > 700 - g) { this.against_wall = 'BOTTOM'; fwd = 45 < o && o <= 135; }
+      if (fwd === null) { this.moving_forward = 0; return 0; }
+      const v = (fwd ? 1 : -1) * this.reverse; this.moving_forward = v; return v;
+    }
+    return 0;
+  }
+
+  predict_desired_turn_and_speed() {
+    // check_wall (mutates)
+    this.enemy_position[0] = clamp(this.enemy_position[0], 0, ARENA);
+    this.enemy_position[1] = clamp(this.enemy_position[1], 0, ARENA);
+    const ep = this.enemy_position, hp = [...this.huey_position];
+    if (ep[0] === hp[0] && ep[1] === hp[1]) return [0, 0];
+    const o = this.huey_orientation * DEG, ori = [Math.cos(o), Math.sin(o)];
+    const dir = [ep[0] - hp[0], -ep[1] + hp[1]]; // invert_y
+    const nd = Math.hypot(dir[0], dir[1]);
+    const ratio = clamp((dir[0] * ori[0] + dir[1] * ori[1]) / nd, -1, 1);
+    const angle = Math.acos(ratio) / DEG;
+    const sign = Math.sign(ori[0] * dir[1] - ori[1] * dir[0]);
+    return [angle * sign, nd];
+  }
+
+  legacyCommand(error_angle, distance) {
+    let turn, speed;
+    if (this.USE_PID && this.delta_t > 0) {
+      turn = this.turn_pid.update(error_angle, this.delta_t);
+      const base = this.speed_pid.update(distance + 100, this.delta_t);
+      speed = base * Math.cos(clamp(error_angle, -90, 90) * DEG) ** 2;
+    } else {
+      turn = clamp(error_angle * (this.MAX_TURN / 180), -1, 1);
+      speed = clamp(1 - Math.abs(error_angle) * (this.MAX_SPEED / 180), -1, 1);
+    }
+    this.dbg = { err: error_angle, dist: distance };
+    this.state = 'ATTACK';
+    return { speed, turn };
+  }
+
+  // ---------------- PN + pointing ----------------
+  pnCommand(error_angle, distance, now) {
+    const S = this.est.state(now, P.velWin / 1000);
+    if (!S) return this.legacyCommand(error_angle, distance);
+    const L = P.latComp / 1000, Lh = L + (now - S.h.t), Le = L + (now - S.e.t);
+    const hpx = S.h.x + S.h.vx * Lh, hpy = S.h.y + S.h.vy * Lh, psi = S.h.a + S.h.w * Lh;
+    const epx = S.e.x + S.e.vx * Le, epy = S.e.y + S.e.vy * Le;
+    // y-up frame (CCW positive, same convention as orientation)
+    const rx = epx - hpx, ry = -(epy - hpy);
+    const vrx = S.e.vx - S.h.vx, vry = -(S.e.vy - S.h.vy);
+    const r2 = Math.max(rx * rx + ry * ry, 1), r = Math.sqrt(r2);
+    const losRate = (rx * vry - ry * vrx) / r2;          // rad/s
+    const vc = -(rx * vrx + ry * vry) / r;               // px/s
+    const err = wrapPi(Math.atan2(ry, rx) - psi) / DEG;  // deg
+    const vf = S.h.vx * Math.cos(psi) + (-S.h.vy) * Math.sin(psi);
+
+    const align = this.turn_pid.update(err, this.delta_t);
+    const base = this.speed_pid.update(r + 100, this.delta_t);
+
+    let turn, speed, wPN = 0, wt = 1, pnW = 0, gated = false;
+    if (vc <= 0 || Math.abs(err) > P.cutoff) {
+      gated = true;
+      turn = align;
+      speed = base * Math.cos(clamp(err, -90, 90) * DEG) ** 2;
+    } else {
+      wPN = P.trueForm ? P.N * vc * losRate / Math.max(vf, P.vmin * PXFT) : P.N * losRate;
+      const rFt = r / PXFT;
+      // λ̇ ~ v·sin(err)/r blows up as r → contact range; fade PN out and cap it so it can't
+      // saturate the turn (which, with turn-priority mixing, zeroes forward speed).
+      pnW = clamp((rFt - P.pnOff) / Math.max(P.pnFull - P.pnOff, 1e-3), 0, 1);
+      const ff = clamp(wPN / (P.bW * DEG * P.calK), -P.pnMax, P.pnMax) * pnW;
+      const tt = clamp((P.rFar - rFt) / Math.max(P.rFar - P.rNear, 1e-3), 0, 1);
+      wt = P.alignFar + (1 - P.alignFar) * tt;
+      turn = clamp(ff + wt * align, -1, 1);
+      speed = base * Math.max(0, Math.cos(err * DEG)) ** P.speedExp;
+    }
+    this.state = gated ? 'ATTACK (PN gated → pointing)' : 'ATTACK (PN)';
+    this.dbg = { err, dist: r, losRate, vc, wPN, wt, pnW, hPred: [hpx, hpy, psi], ePred: [epx, epy] };
+    return { speed, turn };
+  }
+
+  // ---------------- Intercept / lead pursuit ----------------
+  interceptCommand(error_angle, distance, now) {
+    const S = this.est.state(now, P.velWin / 1000);
+    if (!S) return this.legacyCommand(error_angle, distance);
+    const L = P.latComp / 1000, Lh = L + (now - S.h.t), Le = L + (now - S.e.t);
+    const hpx = S.h.x + S.h.vx * Lh, hpy = S.h.y + S.h.vy * Lh, psi = S.h.a + S.h.w * Lh;
+    const epx = S.e.x + S.e.vx * Le, epy = S.e.y + S.e.vy * Le;
+    const Dx = epx - hpx, Dy = epy - hpy, Vx = S.e.vx, Vy = S.e.vy;
+    const s = P.icptK * P.bV * PXFT, c = P.icptContact ? 2 * R : 0;
+    const a = Vx * Vx + Vy * Vy - s * s, b = 2 * (Dx * Vx + Dy * Vy - s * c), cc = Dx * Dx + Dy * Dy - c * c;
+    let t = 0;
+    if (cc > 0) {
+      const roots = [];
+      if (Math.abs(a) < 1e-6) { if (Math.abs(b) > 1e-9) roots.push(-cc / b); }
+      else { const disc = b * b - 4 * a * cc; if (disc >= 0) { const sq = Math.sqrt(disc); roots.push((-b - sq) / (2 * a), (-b + sq) / (2 * a)); } }
+      const pos = roots.filter(x => x > 0).sort((x, y) => x - y);
+      t = pos.length ? Math.min(pos[0], P.icptMaxT) : P.icptMaxT;
+    }
+    const ix = clamp(epx + Vx * t, R, ARENA - R), iy = clamp(epy + Vy * t, R, ARENA - R);
+    const err = wrapPi(Math.atan2(-(iy - hpy), ix - hpx) - psi) / DEG;
+    const r = Math.hypot(Dx, Dy);
+    const turn = this.turn_pid.update(err, this.delta_t);
+    const speed = this.speed_pid.update(r + 100, this.delta_t) * Math.cos(clamp(err, -90, 90) * DEG) ** 2;
+    this.state = 'ATTACK (intercept)';
+    this.dbg = { err, dist: r, tgo: t, icpt: [ix, iy], hPred: [hpx, hpy, psi], ePred: [epx, epy] };
+    return { speed, turn };
+  }
+
+  computeCommand(error_angle, distance, now) {
+    if (P.mode === 'pn') return this.pnCommand(error_angle, distance, now);
+    if (P.mode === 'intercept') return this.interceptCommand(error_angle, distance, now);
+    return this.legacyCommand(error_angle, distance);
+  }
+
+  ram_ram(bots, can_recover, fps, now) {
+    const pn = P.mode === 'pn';
+    this.turn_pid.kp = pn ? P.pnTurnKp : P.turnKp; this.turn_pid.kd = pn ? P.pnTurnKd : P.turnKd;
+    this.speed_pid.kp = pn ? P.pnSpeedKp : P.speedKp;
+    this.est.add(now, bots);
+    this.HISTORY_BUFFER = (this.is_recovering || this.is_backing) ? fps / 2 : fps * 2;
+    this.BACK_UP_THRESHOLD = 0.75 * this.HISTORY_BUFFER;
+    this.EDGE_THRESHOLD = 0.25 * this.HISTORY_BUFFER;
+
+    // (huey_pos_count % 1 == 0) is always true
+    this.huey_previous_positions.push([...this.huey_position]);
+    this.huey_previous_orientations.push(this.huey_orientation);
+    this.huey_pos_count++;
+    const trim = arr => arr.length > this.HISTORY_BUFFER ? arr.slice(Math.trunc(arr.length - this.HISTORY_BUFFER)) : arr;
+    this.huey_previous_positions = trim(this.huey_previous_positions);
+    this.huey_previous_orientations = trim(this.huey_previous_orientations);
+    this.enemy_previous_positions.push([...this.enemy_position]);
+    this.enemy_previous_positions = trim(this.enemy_previous_positions);
+
+    if (bots && bots.huey) {
+      this.huey_position = [...bots.huey.center];
+      this.huey_previous_positions.push([...this.huey_position]);
+      if (bots.huey.orientation != null) { this.huey_orientation = bots.huey.orientation; this.huey_previous_orientations.push(this.huey_orientation); }
+      else this.huey_previous_orientations.push(this.huey_previous_orientations[this.huey_previous_orientations.length - 1]);
+    } else {
+      this.huey_previous_positions.push([...this.huey_previous_positions[this.huey_previous_positions.length - 1]]);
+    }
+
+    if (now < this.recovering_until) { this.state = 'RECOVERING (sequence)'; return this.huey_move(this.recover_speed, this.recover_turn); }
+    this.recovering_until = 0;
+
+    const backup = this.check_arena_edge(can_recover);
+    if (backup === 1) { this.is_backing = true; this.is_recovering = false; this.state = 'WALL ESCAPE (fwd)'; return this.huey_move(this.FORWARD_SPEED, this.FORWARD_TURN); }
+    if (backup === -1) { this.is_backing = true; this.is_recovering = false; this.state = 'WALL ESCAPE (back)'; return this.huey_move(this.BACK_UP_SPEED, this.BACK_UP_TURN); }
+    this.is_backing = false;
+    if (this.check_previous_position_and_orientation(can_recover)) {
+      this.recovery_sequence(now); this.state = 'RECOVERING (stuck)';
+      return this.huey_move(this.recover_speed, this.recover_turn);
+    }
+    this.recovery_step = 0;
+
+    if (bots && bots.huey) {
+      this.huey_girth = dist(bots.huey.bbox[1], bots.huey.bbox[0]) / 2;
+      this.delta_t = now - this.old_time; this.old_time = now;
+    } else {
+      this.state = 'HUEY NOT DETECTED (reuse cmd)';
+      return this.huey_move(this.huey_old_speed, this.huey_old_turn);
+    }
+
+    if (bots.enemy) {
+      this.enemy_position = [...bots.enemy.center];
+    } else {
+      const last = this.enemy_previous_positions[this.enemy_previous_positions.length - 1];
+      this.enemy_previous_positions.push([...last]);
+      this.enemy_position = [...last];
+    }
+    const [error_angle, distance] = this.predict_desired_turn_and_speed();
+    const { speed, turn } = this.computeCommand(error_angle, distance, now);
+    this.huey_old_turn = turn; this.huey_old_speed = speed;
+    return this.huey_move(speed, turn);
+  }
+}
+
+// ============================================================================
+// Simulation
+// ============================================================================
+const MODES = { legacy: 'Current', pn: 'PN', intercept: 'Intercept' };
+const newStats = () => { const s = {}; for (const m in MODES) s[m] = { time: 0, hits: 0, bumps: 0, ttfh: [], impact: 0, push: 0 }; return s; };
+let stats = newStats();
+const sim = {
+  t: 0, H: null, O: null, hist: [], ram: null, cmd: { left: 0, right: 0, speed: 0, turn: 0 }, oppCmd: [0, 0],
+  bots: null, nextCtrl: 0, trailH: [], trailO: [], flashes: [], hitCd: 0, bumpCd: 0,
+  roundStart: 0, roundHit: false, pendingReset: -1, keys: new Set(), jink: { until: 0, turn: 0, speed: 1 }, evadeSide: 1, paused: false,
+};
+const body = (x, y, th) => ({ x, y, th, v: 0, w: 0, ex: 0, ey: 0 });
+const rand = (a, b) => a + Math.random() * (b - a);
+
+function trueBots() {
+  const h = R;
+  return {
+    huey: { center: [sim.H.x, sim.H.y], orientation: ((sim.H.th / DEG) % 360 + 360) % 360, bbox: [[sim.H.x - h, sim.H.y - h], [sim.H.x + h, sim.H.y + h]] },
+    enemy: { center: [sim.O.x, sim.O.y] },
+  };
+}
+
+function resetRound() {
+  if (P.randomSpawn) {
+    sim.H = body(rand(90, 260), rand(440, 610), rand(-Math.PI, Math.PI));
+    sim.O = body(rand(440, 610), rand(90, 260), rand(-Math.PI, Math.PI));
+    if (Math.random() < 0.5) { const tx = sim.H.x; sim.H.x = sim.O.x; sim.O.x = tx; }
+  } else {
+    sim.H = body(120, 580, 45 * DEG);
+    sim.O = body(580, 120, 225 * DEG);
+  }
+  sim.hist = [{ t: sim.t, hx: sim.H.x, hy: sim.H.y, hth: sim.H.th, ox: sim.O.x, oy: sim.O.y }];
+  sim.ram = new Ram(trueBots(), sim.t);
+  sim.cmd = { left: 0, right: 0, speed: 0, turn: 0 };
+  sim.nextCtrl = sim.t; sim.trailH = []; sim.trailO = []; sim.bots = null;
+  sim.roundStart = sim.t; sim.roundHit = false; sim.pendingReset = -1; sim.hitCd = 0; sim.bumpCd = 0;
+}
+
+function sampleAt(t) {
+  for (let i = sim.hist.length - 1; i >= 0; i--) if (sim.hist[i].t <= t) return sim.hist[i];
+  return sim.hist[0];
+}
+
+function controlTick() {
+  const s = sampleAt(sim.t - P.latency / 1000);
+  const drop = () => Math.random() < P.dropout / 100;
+  let huey = null, enemy = null;
+  if (!drop()) {
+    const cx = Math.round(s.hx + gauss() * P.posNoise), cy = Math.round(s.hy + gauss() * P.posNoise);
+    const ori = Math.round(((((s.hth / DEG) + gauss() * P.oriNoise) % 360) + 360) % 360 * 10) / 10;
+    huey = { center: [cx, cy], orientation: ori, bbox: [[cx - R, cy - R], [cx + R, cy + R]] };
+  }
+  if (!drop()) enemy = { center: [Math.round(s.ox + gauss() * P.posNoise), Math.round(s.oy + gauss() * P.posNoise)] };
+  sim.bots = { huey, enemy };
+  sim.cmd = sim.ram.ram_ram(sim.bots, P.recovery, P.fps, sim.t);
+  sim.trailH.push([sim.H.x, sim.H.y]); sim.trailO.push([sim.O.x, sim.O.y]);
+  const maxTrail = Math.round(P.fps * 2.5);
+  if (sim.trailH.length > maxTrail) sim.trailH.splice(0, sim.trailH.length - maxTrail);
+  if (sim.trailO.length > maxTrail) sim.trailO.splice(0, sim.trailO.length - maxTrail);
+}
+
+function clampWalls(b) {
+  if (b.x < R) { b.x = R; b.ex = Math.max(0, b.ex); }
+  if (b.x > ARENA - R) { b.x = ARENA - R; b.ex = Math.min(0, b.ex); }
+  if (b.y < R) { b.y = R; b.ey = Math.max(0, b.ey); }
+  if (b.y > ARENA - R) { b.y = ARENA - R; b.ey = Math.min(0, b.ey); }
+}
+
+// Max sustained turn rate (deg/s) for a given weapon power, fitted to the MuJoCo Bink model:
+// gyro torque grows with weapon speed, so the turn limit falls roughly as 1 / power.
+function turnCap(power) { return Math.min(P.bW, P.gyroK / (power + 0.011)); }
+
+function stepBody(b, l, r, vmax, wmax, wcap, tau, dt) {
+  // turn rate rises with the wheel-speed difference but saturates at the gyro limit (weapon spinning)
+  const vt = (l + r) / 2 * vmax, wt = clamp((r - l) / 2 * wmax, -wcap, wcap);
+  const k = 1 - Math.exp(-dt / tau);
+  b.v += (vt - b.v) * k; b.w += (wt - b.w) * k;
+  b.th = wrapPi(b.th + b.w * dt);
+  b.x += (b.v * Math.cos(b.th) + b.ex) * dt;
+  b.y += (-b.v * Math.sin(b.th) + b.ey) * dt;
+  const kd = Math.exp(-dt / 0.2); b.ex *= kd; b.ey *= kd;
+  clampWalls(b);
+}
+
+function wallAvoid(b) {
+  const m = R + 0.8 * PXFT, sg = b.v < 0 ? -1 : 1;
+  const hx = sg * Math.cos(b.th), hy = sg * -Math.sin(b.th);
+  if ((b.x < m && hx < 0) || (b.x > ARENA - m && hx > 0) || (b.y < m && hy < 0) || (b.y > ARENA - m && hy > 0)) {
+    const des = Math.atan2(-(ARENA / 2 - b.y), ARENA / 2 - b.x);
+    return clamp(3 * wrapPi(des - b.th), -1, 1);
+  }
+  return null;
+}
+
+function opponentInput() {
+  const O = sim.O, H = sim.H; let speed = 0, turn = 0;
+  if (P.opp === 'keyboard') {
+    const k = sim.keys;
+    const up = k.has('arrowup') || k.has('w'), dn = k.has('arrowdown') || k.has('s');
+    const lf = k.has('arrowleft') || k.has('a'), rt = k.has('arrowright') || k.has('d');
+    speed = (up ? 1 : 0) - (dn ? 1 : 0); turn = (lf ? 1 : 0) - (rt ? 1 : 0);
+    if (k.has('shift')) { speed *= 0.5; turn *= 0.5; }
+    return mixSpeedTurn(speed, turn);
+  }
+  if (P.opp === 'circle') { // orbit the arena center at ~2.2 ft radius, counter-clockwise
+    const dx = O.x - ARENA / 2, dy = -(O.y - ARENA / 2), rr = Math.hypot(dx, dy) || 1;
+    const tang = Math.atan2(dy, dx) + Math.PI / 2, corr = clamp((rr - 2.2 * PXFT) / PXFT, -1, 1) * 0.8;
+    turn = clamp(2.5 * wrapPi(tang + corr - O.th), -1, 1); speed = 1;
+  }
+  else if (P.opp === 'jink') {
+    if (sim.t > sim.jink.until) { sim.jink.until = sim.t + rand(0.2, 0.7); sim.jink.turn = rand(-1, 1); sim.jink.speed = Math.random() < 0.15 ? -1 : 1; }
+    speed = sim.jink.speed; turn = sim.jink.turn;
+  } else if (P.opp === 'turret' || P.opp === 'advance' || P.opp === 'juke') {
+    const hs = sampleAt(sim.t - 0.2); // reaction delay
+    const los = Math.atan2(-(hs.hy - O.y), hs.hx - O.x), err = wrapPi(los - O.th);
+    const dH = Math.hypot(H.x - O.x, H.y - O.y);
+    turn = clamp(3 * err, -1, 1);
+    speed = P.opp === 'advance' ? 0.6 * Math.max(0, Math.cos(err)) ** 2 : P.opp === 'juke' ? 0.15 * Math.max(0, Math.cos(err)) : 0;
+    if (P.opp === 'juke') {
+      const J = sim.juke || (sim.juke = { until: 0, cd: 0, dir: 1, armed: true });
+      const nx = (O.x - hs.hx) / (dH || 1), ny = (O.y - hs.hy) / (dH || 1);
+      const hv = (H.v * Math.cos(H.th)) * nx + (-H.v * Math.sin(H.th)) * ny; // Huey approach speed
+      if (sim.t > J.cd && dH < 2.2 * PXFT && hv > 3 * PXFT) {
+        if (Math.random() < 0.6) { J.until = sim.t + rand(0.18, 0.32); J.dir = Math.random() < 0.5 ? -1 : 1; }
+        J.cd = sim.t + 1.2;
+      }
+      if (sim.t < J.until) { turn = J.dir; speed = 1; }
+    }
+  } else if (P.opp === 'evade') {
+    const hs = sampleAt(sim.t - 0.25); // human-ish reaction delay
+    const los = Math.atan2(-(O.y - hs.hy), O.x - hs.hx);
+    const cx = ARENA / 2 - O.x, cy = -(ARENA / 2 - O.y);
+    const score = s => Math.cos(los + s * Math.PI / 2) * cx + Math.sin(los + s * Math.PI / 2) * cy;
+    if (score(-sim.evadeSide) > score(sim.evadeSide) + 60) sim.evadeSide *= -1;
+    turn = clamp(2.5 * wrapPi(los + sim.evadeSide * Math.PI / 2 - O.th), -1, 1); speed = 1;
+  }
+  const wa = wallAvoid(O); if (wa !== null) { turn = wa; speed = 0.7; }
+  return mixSpeedTurn(speed, turn);
+}
+
+function collide() {
+  const H = sim.H, O = sim.O;
+  let dx = O.x - H.x, dy = O.y - H.y, d = Math.hypot(dx, dy) || 1e-6;
+  if (d < 2 * R) {
+    const ov = (2 * R - d) / 2, nx = dx / d, ny = dy / d;
+    H.x -= nx * ov; H.y -= ny * ov; O.x += nx * ov; O.y += ny * ov; clampWalls(H); clampWalls(O);
+    dx = O.x - H.x; dy = O.y - H.y; d = Math.hypot(dx, dy) || 1e-6;
+  }
+  if (d < 2 * R + 2) {
+    const nx = dx / d, ny = dy / d;
+    const hvx = H.v * Math.cos(H.th) + H.ex, hvy = -H.v * Math.sin(H.th) + H.ey;
+    const ovx = O.v * Math.cos(O.th) + O.ex, ovy = -O.v * Math.sin(O.th) + O.ey;
+    const closing = (hvx - ovx) * nx + (hvy - ovy) * ny;
+    const rel = wrapPi(Math.atan2(-dy, dx) - H.th);
+    const st = stats[P.mode];
+    if (sim.t > sim.hitCd && Math.abs(rel) < 20 * DEG && closing > 1.5 * PXFT) {
+      sim.hitCd = sim.t + 0.4;
+      O.ex += nx * 7 * PXFT; O.ey += ny * 7 * PXFT; H.ex -= nx * 2.5 * PXFT; H.ey -= ny * 2.5 * PXFT;
+      st.hits++;
+      const aH = hvx * nx + hvy * ny, aO = -(ovx * nx + ovy * ny); // each bot's approach speed
+      st.impact += closing / PXFT; st.push += Math.max(0, aH - aO) / PXFT;
+      sim.lastHit = { aH: aH / PXFT, aO: aO / PXFT };
+      sim.flashes.push({ x: (H.x + O.x) / 2, y: (H.y + O.y) / 2, t: sim.t, v: closing / PXFT });
+      if (!sim.roundHit) { sim.roundHit = true; st.ttfh.push(sim.t - sim.roundStart); if (P.autoReset) sim.pendingReset = sim.t + 0.35; }
+    } else if (sim.t > sim.bumpCd && sim.t > sim.hitCd) { st.bumps++; sim.bumpCd = sim.t + 0.6; }
+  }
+}
+
+function physStep() {
+  sim.t += PHYS_DT;
+  const H = sim.H, O = sim.O;
+  sim.hist.push({ t: sim.t, hx: H.x, hy: H.y, hth: H.th, ox: O.x, oy: O.y });
+  if (sim.hist.length > 400) sim.hist.shift();
+  if (sim.nextCtrl < sim.t - 0.5) sim.nextCtrl = sim.t;
+  if (sim.t >= sim.nextCtrl) { sim.nextCtrl += 1 / P.fps; controlTick(); }
+  sim.oppCmd = opponentInput();
+  stepBody(H, sim.cmd.left, sim.cmd.right, P.bV * PXFT, P.bW * DEG, turnCap(P.hWpn) * DEG, P.bTau, PHYS_DT);
+  stepBody(O, sim.oppCmd[0], sim.oppCmd[1], P.bV * PXFT, P.bW * DEG, turnCap(P.oWpn) * DEG, P.bTau, PHYS_DT);
+  collide();
+  stats[P.mode].time += PHYS_DT;
+  if (sim.pendingReset > 0 && sim.t >= sim.pendingReset) resetRound();
+}
+
+resetRound();
+
+// ============================================================================
+// Rendering + UI (browser only)
+// ============================================================================
+if (HAS_DOM) {
+  const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+
+  function rrect(x, y, w, h, r) { ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h); }
+
+  function drawBody(b, fill, isHuey) {
+    ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(-b.th);
+    const s = R * 0.92;
+    if (isHuey) { // weapon arc (hit zone)
+      ctx.fillStyle = 'rgba(255,80,80,0.08)'; ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, R * 2.6, -20 * DEG, 20 * DEG); ctx.closePath(); ctx.fill();
+    }
+    rrect(-s, -s, 2 * s, 2 * s, 6); ctx.fillStyle = fill; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#0008'; ctx.stroke();
+    if (isHuey) { ctx.fillStyle = '#ff4d4d'; ctx.fillRect(s - 5, -s, 9, 2 * s); }
+    else { ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(s - 2, 0); ctx.lineTo(s - 16, -9); ctx.lineTo(s - 16, 9); ctx.closePath(); ctx.fill(); }
+    ctx.restore();
+  }
+
+  function drawTrail(tr, col) {
+    if (tr.length < 2) return;
+    ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(tr[0][0], tr[0][1]);
+    for (const p of tr) ctx.lineTo(p[0], p[1]); ctx.stroke();
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, ARENA, ARENA);
+    ctx.fillStyle = '#22252d'; ctx.fillRect(0, 0, ARENA, ARENA);
+    ctx.strokeStyle = '#2e323b'; ctx.lineWidth = 1;
+    for (let i = 1; i < 8; i++) { const p = i * PXFT; ctx.beginPath(); ctx.moveTo(p, 0); ctx.lineTo(p, ARENA); ctx.moveTo(0, p); ctx.lineTo(ARENA, p); ctx.stroke(); }
+    ctx.strokeStyle = '#5a606c'; ctx.lineWidth = 4; ctx.strokeRect(2, 2, ARENA - 4, ARENA - 4);
+    ctx.fillStyle = '#4a505b'; ctx.font = '11px system-ui'; ctx.fillText('1 ft grid', 8, ARENA - 8);
+
+    if (P.trails) { drawTrail(sim.trailH, 'rgba(255,110,110,0.35)'); drawTrail(sim.trailO, 'rgba(110,180,255,0.35)'); }
+
+    const b = sim.bots, dbg = sim.ram.dbg || {};
+    if (b && b.huey && b.enemy) {
+      ctx.setLineDash([6, 6]); ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(b.huey.center[0], b.huey.center[1]); ctx.lineTo(b.enemy.center[0], b.enemy.center[1]); ctx.stroke(); ctx.setLineDash([]);
+    }
+    if (P.ghost && b) {
+      ctx.lineWidth = 1.5;
+      if (b.huey) { ctx.strokeStyle = 'rgba(255,120,120,0.7)'; ctx.beginPath(); ctx.arc(b.huey.center[0], b.huey.center[1], R * 0.9, 0, 2 * Math.PI); ctx.stroke();
+        const o = b.huey.orientation * DEG; ctx.beginPath(); ctx.moveTo(b.huey.center[0], b.huey.center[1]); ctx.lineTo(b.huey.center[0] + Math.cos(o) * R * 1.4, b.huey.center[1] - Math.sin(o) * R * 1.4); ctx.stroke(); }
+      if (b.enemy) { ctx.strokeStyle = 'rgba(120,180,255,0.7)'; ctx.beginPath(); ctx.arc(b.enemy.center[0], b.enemy.center[1], R * 0.9, 0, 2 * Math.PI); ctx.stroke(); }
+    }
+    if (P.mode !== 'legacy' && dbg.ePred) {
+      ctx.fillStyle = '#ffd479'; ctx.beginPath(); ctx.arc(dbg.ePred[0], dbg.ePred[1], 4, 0, 2 * Math.PI); ctx.fill();
+      ctx.beginPath(); ctx.arc(dbg.hPred[0], dbg.hPred[1], 4, 0, 2 * Math.PI); ctx.fill();
+    }
+    if (P.mode === 'intercept' && dbg.icpt) {
+      const [x, y] = dbg.icpt; ctx.strokeStyle = '#ffd479'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(x - 7, y - 7); ctx.lineTo(x + 7, y + 7); ctx.moveTo(x + 7, y - 7); ctx.lineTo(x - 7, y + 7); ctx.stroke();
+      ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.moveTo(dbg.ePred[0], dbg.ePred[1]); ctx.lineTo(x, y); ctx.stroke(); ctx.setLineDash([]);
+    }
+
+    drawBody(sim.O, '#3d7fd9', false);
+    drawBody(sim.H, '#3a3d45', true);
+
+    sim.flashes = sim.flashes.filter(f => sim.t - f.t < 0.5);
+    for (const f of sim.flashes) {
+      const a = (sim.t - f.t) / 0.5;
+      ctx.strokeStyle = `rgba(255,212,121,${1 - a})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(f.x, f.y, 10 + 50 * a, 0, 2 * Math.PI); ctx.stroke();
+      ctx.fillStyle = `rgba(255,212,121,${1 - a})`; ctx.font = 'bold 14px system-ui'; ctx.fillText(`HIT ${f.v.toFixed(1)} ft/s`, f.x + 14, f.y - 14 - 20 * a);
+    }
+    if (sim.paused) { ctx.fillStyle = '#000a'; ctx.fillRect(0, 0, ARENA, ARENA); ctx.fillStyle = '#fff'; ctx.font = 'bold 28px system-ui'; ctx.fillText('PAUSED', ARENA / 2 - 60, ARENA / 2); }
+  }
+
+  const hud = document.getElementById('hud');
+  const f = (x, d = 1) => (x == null || !Number.isFinite(x)) ? '  —' : x.toFixed(d).padStart(6);
+  function updateHud() {
+    const d = sim.ram.dbg || {}, c = sim.cmd, st = stats[P.mode];
+    let s = `mode  ${MODES[P.mode].padEnd(10)} t ${f(sim.t - sim.roundStart)} s (round)\n`;
+    s += `state ${sim.ram.state}\n`;
+    s += `err   ${f(d.err)}°   dist ${f(d.dist / PXFT, 2)} ft\n`;
+    if (P.mode === 'pn') s += `λ̇    ${f(d.losRate / DEG, 0)}°/s  Vc ${f(d.vc / PXFT)} ft/s\nω_pn ${f(d.wPN / DEG, 0)}°/s  PN wt ${f(d.pnW, 2)}  point wt ${f(d.wt, 2)}\n`;
+    if (P.mode === 'intercept') s += `t_go  ${f(d.tgo, 2)} s\n`;
+    s += `cmd   speed ${f(c.speed, 2)} turn ${f(c.turn, 2)}\n      L ${f(c.left, 2)}  R ${f(c.right, 2)}\n`;
+    s += `ours  ${f(sim.H.v / PXFT)} ft/s ${f(sim.H.w / DEG, 0)}°/s  wpn ${f(P.hWpn * 100, 0)}%  turn cap ${f(turnCap(P.hWpn), 0)}°/s\n`;
+    s += `opp   ${f(sim.O.v / PXFT)} ft/s ${f(sim.O.w / DEG, 0)}°/s  wpn ${f(P.oWpn * 100, 0)}%  turn cap ${f(turnCap(P.oWpn), 0)}°/s\n`;
+    s += `hits ${st.hits}  contacts ${st.bumps}`;
+    hud.textContent = s;
+  }
+
+  const statsEl = document.getElementById('stats');
+  function updateStats() {
+    let h = '<tr><th>Mode</th><th>time s</th><th>hits</th><th>hits/min</th><th>impact ft/s</th><th>push ft/s</th><th>1st-hit s</th></tr>';
+    for (const m in MODES) {
+      const s = stats[m], avg = s.ttfh.length ? (s.ttfh.reduce((a, b) => a + b, 0) / s.ttfh.length).toFixed(2) + ` (n=${s.ttfh.length})` : '—';
+      h += `<tr class="${m === P.mode ? 'active' : ''}"><td>${MODES[m]}</td><td>${s.time.toFixed(0)}</td><td>${s.hits}</td><td>${s.time > 1 ? (s.hits / s.time * 60).toFixed(1) : '—'}</td><td>${s.hits ? (s.impact / s.hits).toFixed(1) : '—'}</td><td>${s.hits ? (s.push / s.hits).toFixed(1) : '—'}</td><td>${avg}</td></tr>`;
+    }
+    statsEl.innerHTML = h;
+  }
+
+  // ---- controls ----
+  const setSlider = {};
+  const ctl = document.getElementById('controls');
+  for (const u of UI) {
+    if (u.sec) { const h = document.createElement('h2'); h.textContent = u.sec; ctl.appendChild(h); continue; }
+    if (u.sel) {
+      const row = document.createElement('div'); row.className = 'row sel';
+      const lab = document.createElement('span'); lab.textContent = u.label;
+      const s = document.createElement('select');
+      for (const [v, t] of u.opts) { const o = document.createElement('option'); o.value = v; o.textContent = t; s.appendChild(o); }
+      s.value = P[u.sel]; s.onchange = () => { P[u.sel] = s.value; s.blur(); updateStats(); };
+      row.append(lab, s); ctl.appendChild(row); continue;
+    }
+    if (u.chk) {
+      const lab = document.createElement('label'); lab.className = 'chk';
+      const c = document.createElement('input'); c.type = 'checkbox'; c.checked = P[u.chk];
+      c.onchange = () => { P[u.chk] = c.checked; c.blur(); };
+      lab.append(c, document.createTextNode(u.label)); ctl.appendChild(lab); continue;
+    }
+    const row = document.createElement('div'); row.className = 'row';
+    const lab = document.createElement('span'); lab.textContent = u.label;
+    const r = document.createElement('input'); r.type = 'range'; r.min = u.min; r.max = u.max; r.step = u.step; r.value = u.def;
+    const val = document.createElement('span'); val.className = 'val';
+    const dec = (String(u.step).split('.')[1] || '').length;
+    const show = () => val.textContent = Number(r.value).toFixed(dec);
+    r.oninput = () => { P[u.k] = Number(r.value); show(); };
+    setSlider[u.k] = v => { r.value = v; P[u.k] = Number(r.value); show(); };
+    r.ondblclick = () => { r.value = u.def; P[u.k] = u.def; show(); };
+    show(); row.append(lab, r, val); ctl.appendChild(row);
+  }
+  const hint = document.createElement('div'); hint.className = 'help'; hint.textContent = 'Double-click a slider to restore its default.'; ctl.appendChild(hint);
+
+  document.getElementById('bReset').onclick = e => { resetRound(); e.target.blur(); };
+  document.getElementById('bStats').onclick = e => { stats = newStats(); resetRound(); updateStats(); e.target.blur(); };
+  const bPause = document.getElementById('bPause');
+  const togglePause = () => { sim.paused = !sim.paused; bPause.textContent = sim.paused ? 'Resume' : 'Pause'; };
+  bPause.onclick = e => { togglePause(); e.target.blur(); };
+
+  const GAME_KEYS = new Set(['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'w', 'a', 's', 'd', ' ', 'enter', 'shift', 'q', 'e']);
+  window.addEventListener('keydown', e => {
+    const k = e.key.toLowerCase();
+    if (!GAME_KEYS.has(k)) return;
+    if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+    e.preventDefault();
+    if (k === ' ') { if (!e.repeat) togglePause(); return; }
+    if (k === 'enter') { resetRound(); return; }
+    if (k === 'q' || k === 'e') { setSlider.oWpn(Math.round(clamp(P.oWpn + (k === 'e' ? 0.1 : -0.1), 0, 1) * 20) / 20); return; }
+    sim.keys.add(k);
+  }, true);
+  window.addEventListener('keyup', e => sim.keys.delete(e.key.toLowerCase()), true);
+  window.addEventListener('blur', () => sim.keys.clear());
+
+  let last = performance.now(), acc = 0, statT = 0;
+  function frame(ts) {
+    const dtReal = Math.min(0.05, (ts - last) / 1000); last = ts;
+    if (!sim.paused) { acc += dtReal * P.simSpeed; while (acc >= PHYS_DT) { physStep(); acc -= PHYS_DT; } }
+    draw(); updateHud();
+    statT += dtReal; if (statT > 0.25) { statT = 0; updateStats(); }
+    requestAnimationFrame(frame);
+  }
+  updateStats();
+  requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>

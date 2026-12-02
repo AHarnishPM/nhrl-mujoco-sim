@@ -1,0 +1,8 @@
+.venv/
+venv/
+__pycache__/
+*.pyc
+MUJOCO_LOG.TXT
+tuned*.json
+*.log
+.DS_Store

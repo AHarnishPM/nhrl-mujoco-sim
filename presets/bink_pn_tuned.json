@@ -1,0 +1,15 @@
+{
+ "mode": "pn",
+ "pnTurnKp": 0.0155,
+ "pnTurnKd": 0.0007,
+ "pnSpeedKp": 0.014,
+ "N": 0.1,
+ "alignFar": 0.33,
+ "cutoff": 118,
+ "velWin": 110,
+ "latComp": 70,
+ "speedExp": 1.1,
+ "tp": 0.3,
+ "hWpn": 0.5,
+ "oWpn": 0.5
+}

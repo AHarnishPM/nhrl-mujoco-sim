@@ -1,0 +1,507 @@
+"""The simulation: MuJoCo physics + camera model + our Bink's controller + opponent Bink + stats."""
+
+from __future__ import annotations
+
+import math
+import random
+
+import mujoco
+import numpy as np
+
+from . import model as M
+from . import control as C
+from .control import ARENA, DEG, Ram, wrap_pi
+from .opponents import OpponentBrain, keyboard_command
+from .params import RESET_KEYS, merged
+
+REC_DT = 0.001                  # history / opponent-update period (s)
+MODES = ("legacy", "pn", "intercept", "manual")
+# Camera frame: 700 px = arena width, whatever the arena. These are set per build by set_arena().
+PX_PER_M = ARENA / (2 * 4 * M.FT)
+ARENA_HALF = 4 * M.FT
+ENERGY_WINDOW = 0.04            # s after a hit over which weapon energy loss is measured
+
+
+def set_arena(arena_id: str):
+    global PX_PER_M, ARENA_HALF
+    ARENA_HALF = M.ARENAS[arena_id]["half"]
+    PX_PER_M = ARENA / (2 * ARENA_HALF)
+    C.set_arena_ft(2 * ARENA_HALF / M.FT)
+
+
+def px_from_world(x, y):
+    return (x + ARENA_HALF) * PX_PER_M, (ARENA_HALF - y) * PX_PER_M
+
+
+def world_from_px(px, py):
+    return px / PX_PER_M - ARENA_HALF, ARENA_HALF - py / PX_PER_M
+
+
+def new_stats():
+    return {m: {"time": 0.0, "hits": 0, "taken": 0, "wow": 0, "bumps": 0, "ttfh": [], "impact": 0.0, "push": 0.0,
+                "energy": 0.0, "flips": 0, "oflips": 0, "cm": {}, "first": {},
+                "points": 0.0, "scored_rounds": 0, "tfs": [], "pev": {}} for m in MODES}
+
+
+class Sim:
+    def __init__(self, params: dict | None = None, seed: int | None = None):
+        self.P = merged(params)
+        self.rng = random.Random(seed)
+        self.t = 0.0
+        self.stats = new_stats()
+        self.keys: set[str] = set()
+        self.events: list[dict] = []
+        self._built_sig = None
+        self._live_sig = None
+        self.calibration = None
+        self.build()
+        self.reset_round()
+
+    # ------------------------------------------------------------------ model
+    def _reset_sig(self):
+        return tuple(self.P[k] for k in sorted(RESET_KEYS))
+
+    def build(self):
+        set_arena(self.P["arena"])
+        self.hspec, self.ospec = M.ROBOTS[self.P["hType"]], M.ROBOTS[self.P["oType"]]
+        self.model_version = getattr(self, "model_version", 0) + 1
+        self.model = mujoco.MjModel.from_xml_string(M.build_xml(self.P))
+        self.data = mujoco.MjData(self.model)
+        m = self.model
+        self.hid, self.oid = m.body("huey").id, m.body("opp").id
+        self.act = {n: m.actuator(n).id for n in ("h_drive_l", "h_drive_r", "h_weapon", "o_drive_l", "o_drive_r", "o_weapon")}
+        self.h_qadr = m.jnt_qposadr[m.joint("huey_root").id]
+        self.o_qadr = m.jnt_qposadr[m.joint("opp_root").id]
+        self.h_vadr = m.jnt_dofadr[m.joint("huey_root").id]
+        self.o_vadr = m.jnt_dofadr[m.joint("opp_root").id]
+        self.h_wdof = m.jnt_dofadr[m.joint("h_wpn_j").id]
+        self.o_wdof = m.jnt_dofadr[m.joint("o_wpn_j").id]
+        root = m.body_rootid
+        self.h_geoms = {g for g in range(m.ngeom) if root[m.geom_bodyid[g]] == self.hid and m.geom_contype[g]}
+        self.o_geoms = {g for g in range(m.ngeom) if root[m.geom_bodyid[g]] == self.oid and m.geom_contype[g]}
+        names = [m.geom(g).name or "" for g in range(m.ngeom)]
+        self.h_wgeoms = {g for g, n in enumerate(names) if n.startswith("h_c_weapon_")}
+        self.o_wgeoms = {g for g, n in enumerate(names) if n.startswith("o_c_weapon_")}
+        self.tire_geoms = {"h": [g for g, n in enumerate(names) if n.startswith("h_t_")],
+                           "o": [g for g, n in enumerate(names) if n.startswith("o_t_")]}
+        all_tires = set(self.tire_geoms["h"] + self.tire_geoms["o"])
+        self.body_geoms = [g for g in range(m.ngeom) if m.geom_contype[g] and g not in all_tires
+                           and g not in self.h_wgeoms and g not in self.o_wgeoms and names[g] != "floor"]
+        self.floor_geom = m.geom("floor").id
+        self._side = np.zeros(m.ngeom, dtype=np.int8)
+        self._side[list(self.h_geoms)] = 1
+        self._side[list(self.o_geoms)] = 2
+        self._wpn = np.zeros(m.ngeom, dtype=bool)
+        self._wpn[list(self.h_wgeoms | self.o_wgeoms)] = True
+        self._part = np.zeros(m.ngeom, dtype=np.int8)          # 0 body, 1 wedge (plow + front armor), 2 weapon
+        for g, nm in enumerate(names):
+            if nm.startswith(("h_c_wedge_", "o_c_wedge_")):
+                self._part[g] = 1
+        self._part[self._wpn] = 2
+        self.I_wpn = M.weapon_inertia_axial(self.hspec)
+        self.h_cam, self.h_half_len, self.h_half_w = M.footprint(self.hspec)
+        self.o_cam, self.o_half_len, self.o_half_w = M.footprint(self.ospec)
+        self.contact_px = (self.h_half_len + self.o_half_len) * PX_PER_M   # camera-centre distance at front contact
+        self._built_sig = self._reset_sig()
+        self._live_sig = None
+        self.calibration = None
+        self.apply_live()
+        if self.P["autoCal"]:
+            self.calibrate()
+
+    def apply_live(self):
+        """Push live-tunable physics (motors, drag, friction) into the compiled model."""
+        P = self.P
+        keys = [f"{sl}{k}" for sl in ("h", "o") for k in M.SLOT_KEYS] + ["bodyMu", "autoCal", "hWpn"]
+        sig = tuple(P[k] for k in keys)
+        if sig == self._live_sig:
+            return
+        m = self.model
+        for sl, spec in (("h", self.hspec), ("o", self.ospec)):
+            ph = M.slot_phys(P, sl)
+            dg, ds, dl = M.drive_prms(ph)
+            wg, ws, wl, wd = M.weapon_prms(ph, spec)
+            for n, (g, s, lim) in {f"{sl}_drive_l": (dg, ds, dl), f"{sl}_drive_r": (dg, ds, dl), f"{sl}_weapon": (wg, ws, wl)}.items():
+                a = self.act[n]
+                m.actuator_gainprm[a, 0] = g
+                m.actuator_biasprm[a, :3] = (0.0, 0.0, -s)
+                m.actuator_forcerange[a] = (-lim, lim)
+            m.dof_damping[self.h_wdof if sl == "h" else self.o_wdof] = wd
+            for g in self.tire_geoms[sl]:
+                m.geom_friction[g, 0] = ph["TireMu"]
+        for g in self.body_geoms:
+            m.geom_friction[g, 0] = P["bodyMu"]
+        if self._live_sig is not None:
+            self.cal_dirty = True            # recalibrated at the next round reset
+        self._live_sig = sig
+
+    def calibrate(self):
+        """Measure our Bink's top speed and spin rate (turn = 1) with its weapon at the set power."""
+        m = self.model
+        d = mujoco.MjData(m)
+        m.opt.timestep = self.P["dtFar"] / 1000.0
+        w_ss = M.weapon_steady_omega(M.slot_phys(self.P, "h"), self.hspec, self.P["hWpn"])
+
+        def place(x, y):
+            mujoco.mj_resetData(m, d)
+            d.qpos[self.h_qadr:self.h_qadr + 7] = [x, y, 0.001, 1, 0, 0, 0]
+            d.qpos[self.o_qadr:self.o_qadr + 7] = [ARENA_HALF - 0.4, ARENA_HALF - 0.4, 0.001, 1, 0, 0, 0]
+            mujoco.mj_forward(m, d)
+            d.qvel[self.h_wdof] = w_ss
+            d.ctrl[self.act["h_weapon"]] = M.weapon_u(self.hspec, self.P["hWpn"])
+
+        def run(l, r, secs, skip):
+            d.ctrl[self.act["h_drive_l"]], d.ctrl[self.act["h_drive_r"]] = l, r
+            out = []
+            n = max(1, int(round(0.004 / m.opt.timestep)))
+            for _ in range(int(secs / 0.004)):
+                mujoco.mj_step(m, d, nstep=n)
+                if d.time >= skip:
+                    R = d.xmat[self.hid].reshape(3, 3)
+                    v = d.qvel[self.h_vadr:self.h_vadr + 3]
+                    out.append((float(v[0] * R[0, 0] + v[1] * R[1, 0]), float((R @ d.qvel[self.h_vadr + 3:self.h_vadr + 6])[2])))
+            return out
+
+        # straight run down the middle until near the far wall; top speed from a first-order fit
+        place(-ARENA_HALF + 0.45, 0.0)
+        d.ctrl[self.act["h_drive_l"]] = d.ctrl[self.act["h_drive_r"]] = 1
+        n = max(1, int(round(0.004 / m.opt.timestep)))
+        ts, vs = [], []
+        while d.qpos[self.h_qadr] < ARENA_HALF - 0.7 and d.time < 3.0:
+            mujoco.mj_step(m, d, nstep=n)
+            R = d.xmat[self.hid].reshape(3, 3)
+            v = d.qvel[self.h_vadr:self.h_vadr + 3]
+            ts.append(d.time); vs.append(float(v[0] * R[0, 0] + v[1] * R[1, 0]))
+        ts, vs = np.array(ts), np.array(vs)
+        best = (np.inf, vs.max())
+        for tau in np.linspace(0.05, 1.5, 60):          # v = vmax (1 - exp(-t / tau)), vmax by least squares
+            g = 1 - np.exp(-ts / tau)
+            vmax = float(g @ vs / (g @ g))
+            err = float(((vmax * g - vs) ** 2).sum())
+            if err < best[0]:
+                best = (err, vmax)
+        ph = M.slot_phys(self.P, "h")
+        driven_r = next(w["radius"] for w in self.hspec["wheels"] if w.get("driven"))
+        v_noload = ph["BattV"] * ph["DriveKv"] / ph["DriveGear"] * 2 * math.pi / 60 * driven_r
+        top = max(vs.max(), min(best[1], v_noload)) / M.FT
+        place(0.0, -0.5)
+        spin = run(-1, 1, 2.0, 0.8)
+        rate = abs(sum(w for _, w in spin) / len(spin)) / DEG
+        self.calibration = {"speed_ft_s": top, "spin_deg_s": rate}
+        self.P["calSpeed"] = round(top, 2)
+        self.P["calSpin"] = round(max(rate, 60.0), 1)
+
+    # ------------------------------------------------------------------ state
+    def _body_state(self, bid, vadr, wdof, cam_off):
+        d = self.data
+        R = d.xmat[bid].reshape(3, 3)
+        th = math.atan2(R[1, 0], R[0, 0])
+        cx = d.xpos[bid][0] + cam_off * R[0, 0]      # footprint/bbox centre, as the camera sees it
+        cy = d.xpos[bid][1] + cam_off * R[1, 0]
+        v = d.qvel[vadr:vadr + 3]
+        w = float((R @ d.qvel[vadr + 3:vadr + 6])[2])
+        px, py = px_from_world(cx, cy)
+        return {"x": px, "y": py, "th": th, "vx": float(v[0]) * PX_PER_M, "vy": -float(v[1]) * PX_PER_M,
+                "v": float(v[0] * R[0, 0] + v[1] * R[1, 0]) * PX_PER_M, "w": w, "up": float(R[2, 2]),
+                "roll": math.degrees(math.atan2(R[2, 1], R[2, 2])), "z": float(d.xpos[bid][2]),
+                "wpn": abs(float(d.qvel[wdof]))}
+
+    def true_states(self):
+        return (self._body_state(self.hid, self.h_vadr, self.h_wdof, self.h_cam),
+                self._body_state(self.oid, self.o_vadr, self.o_wdof, self.o_cam))
+
+    def _record(self):
+        H, O = self.true_states()
+        self.H, self.O = H, O
+        self.hist.append({"t": self.t, "hx": H["x"], "hy": H["y"], "hth": H["th"], "ox": O["x"], "oy": O["y"],
+                          "hvx": H["vx"], "hvy": H["vy"], "ovx": O["vx"], "ovy": O["vy"], "hw": H["wpn"], "ow": O["wpn"]})
+        if len(self.hist) > 1500:
+            del self.hist[:300]
+
+    def sample_at(self, t):
+        for h in reversed(self.hist):
+            if h["t"] <= t:
+                return h
+        return self.hist[0]
+
+    # ------------------------------------------------------------------ rounds
+    def reset_round(self):
+        if self._reset_sig() != self._built_sig:
+            self.build()
+        elif self.P["autoCal"] and getattr(self, "cal_dirty", False):
+            self.calibrate()
+        self.cal_dirty = False
+        P, rng = self.P, self.rng
+        # start corners: ours = pink (top-left), theirs = teal (bottom-right), as in the NHRL cages
+        if P["randomSpawn"]:
+            h = [rng.uniform(90, 260), rng.uniform(90, 260), rng.uniform(-math.pi, math.pi)]
+            o = [rng.uniform(440, 610), rng.uniform(440, 610), rng.uniform(-math.pi, math.pi)]
+            if rng.random() < 0.5:                  # sometimes the other diagonal
+                h[1], o[1] = o[1], h[1]
+        else:
+            h, o = [120, 120, -45 * DEG], [580, 580, 135 * DEG]
+        d = self.data
+        mujoco.mj_resetData(self.model, d)
+        for adr, (px, py, th), off in ((self.h_qadr, h, self.h_cam), (self.o_qadr, o, self.o_cam)):
+            x, y = world_from_px(px, py)
+            x -= off * math.cos(th)
+            y -= off * math.sin(th)
+            d.qpos[adr:adr + 7] = [x, y, 0.001, math.cos(th / 2), 0, 0, math.sin(th / 2)]
+        if P["spunUp"]:
+            d.qvel[self.h_wdof] = M.weapon_steady_omega(M.slot_phys(P, "h"), self.hspec, P["hWpn"])
+            d.qvel[self.o_wdof] = M.weapon_steady_omega(M.slot_phys(P, "o"), self.ospec, P["oWpn"])
+        mujoco.mj_forward(self.model, d)
+        self.hist = []
+        self._record()
+        self.ram = Ram(self.camera_bots(exact=True), self.t, self.P, self.rng, self.contact_px)
+        self.brain = OpponentBrain(self.rng)
+        self.cmd = {"left": 0.0, "right": 0.0, "speed": 0.0, "turn": 0.0}
+        self.opp_cmd = (0.0, 0.0)
+        self.bots = None
+        self.next_ctrl = self.t
+        self.round_start = self.t
+        self.round_hit = False
+        self.pending_reset = -1.0
+        self.last_contact = {"dealt": -1.0, "taken": -1.0, "bump": -1.0}
+        self.hit_cd = 0.0
+        self.pending_energy: list[dict] = []
+        self.flipped = self.oflipped = False
+        self.last_pair = {}
+        self.first_contact = None
+        self.round_events = 0
+        self.round_over = False
+        self.events = []
+        self.near = False
+
+    # ------------------------------------------------------------------ camera
+    def camera_bots(self, exact=False):
+        P, rng = self.P, self.rng
+        s = self.hist[-1] if exact else self.sample_at(self.t - P["latency"] / 1000.0)
+        noise = (lambda sd: 0.0) if exact else (lambda sd: rng.gauss(0, sd) if sd > 0 else 0.0)
+        drop = (lambda: False) if exact else (lambda: rng.random() < P["dropout"] / 100.0)
+        huey = enemy = None
+        if not drop():
+            cx, cy = round(s["hx"] + noise(P["posNoise"])), round(s["hy"] + noise(P["posNoise"]))
+            ori = round(((s["hth"] / DEG + noise(P["oriNoise"])) % 360 + 360) % 360, 1)
+            c, sn = abs(math.cos(s["hth"])), abs(math.sin(s["hth"]))
+            bx = (c * self.h_half_len + sn * self.h_half_w) * PX_PER_M
+            by = (sn * self.h_half_len + c * self.h_half_w) * PX_PER_M
+            huey = {"center": [cx, cy], "orientation": ori, "bbox": [[cx - bx, cy - by], [cx + bx, cy + by]]}
+        if not drop():
+            enemy = {"center": [round(s["ox"] + noise(P["posNoise"])), round(s["oy"] + noise(P["posNoise"]))]}
+        return {"huey": huey, "enemy": enemy}
+
+    # ------------------------------------------------------------------ contacts & hits
+    def _contacts(self):
+        """Classify current robot-robot contacts (vectorised over the contact list)."""
+        d = self.data
+        if d.ncon == 0:
+            return False, False, False, False
+        g = d.contact.geom[:d.ncon]
+        side = self._side[g]                     # 1 = ours, 2 = theirs, 0 = other
+        pair = (side[:, 0] * side[:, 1]) == 2
+        if not pair.any():
+            return False, False, False, False
+        g = g[pair]
+        ours = np.where(side[pair][:, 0] == 1, g[:, 0], g[:, 1])
+        theirs = np.where(side[pair][:, 0] == 1, g[:, 1], g[:, 0])
+        self._log_contact_types(self._part[ours], self._part[theirs])
+        ow, tw = self._wpn[ours], self._wpn[theirs]
+        dealt = bool(ow.any())
+        wow = bool((ow & tw).any())
+        taken = bool((~ow & tw).any())
+        bump = bool((~ow & ~tw).any())
+        return dealt, taken, wow, bump
+
+    PART_NAMES = ("body", "wedge", "weapon")
+
+    def _log_contact_types(self, op, tp):
+        """Count new contact events by (our part, their part); remember the first contact of each round."""
+        st = self.stats[self.P["mode"]]
+        for a, b in set(zip(op.tolist(), tp.tolist())):
+            key = f"{self.PART_NAMES[a]}>{self.PART_NAMES[b]}"
+            if self.t - self.last_pair.get(key, -1.0) > 0.05:
+                st["cm"][key] = st["cm"].get(key, 0) + 1
+                if self.first_contact is None:
+                    self.first_contact = key
+                    st["first"][key] = st["first"].get(key, 0) + 1
+                self._score(key, st)
+            self.last_pair[key] = self.t
+
+    SCORE_KEYS = {"weapon>body": "sWB", "weapon>wedge": "sWC", "weapon>weapon": "sWC", "wedge>wedge": "sEE",
+                  "wedge>body": "sEB", "body>weapon": "sTB", "wedge>weapon": "sTE"}
+    SCORE_LABELS = {"weapon>body": "WEAPON HIT", "weapon>wedge": "CLASH (their wedge)", "weapon>weapon": "WEAPON CLASH",
+                    "wedge>wedge": "WEDGE ON WEDGE", "wedge>body": "WEDGED THEM", "body>weapon": "HIT TAKEN",
+                    "wedge>weapon": "THEIR WEAPON ON OUR WEDGE"}
+
+    def _score(self, key, st):
+        """Award points for a new contact event; end the round at a decisive event or after N events."""
+        k = self.SCORE_KEYS.get(key)
+        if k is None or self.round_over:
+            return
+        w = self.P[k]
+        if w == 0:
+            return
+        st["points"] += w
+        st["pev"][key] = st["pev"].get(key, 0) + 1
+        if self.round_events == 0:
+            st["tfs"].append(self.t - self.round_start)
+        self.round_events += 1
+        H, O = self.H, self.O
+        self.events.append({"t": self.t, "x": (H["x"] + O["x"]) / 2, "y": (H["y"] + O["y"]) / 2, "label": self.SCORE_LABELS[key],
+                            "pts": w, "who": "us" if w > 0 else "them", "v": 0.0, "push": 0.0, "wow": False, "J": 0.0})
+        self.events = self.events[-8:]
+        if abs(w) >= 1 or self.round_events >= int(self.P["roundEvents"]):
+            self.round_over = True
+            st["scored_rounds"] += 1
+            if self.P["autoReset"] and self.pending_reset < 0:
+                self.pending_reset = self.t + 0.35
+
+    def _check_hits(self):
+        dealt, taken, wow, bump = self._contacts()
+        st = self.stats[self.P["mode"]]
+        pre = self.hist[-1]                      # last record: before this physics step's impulse
+        H, O = self.H, self.O
+        if dealt:
+            new = self.t - self.last_contact["dealt"] > 0.02
+            self.last_contact["dealt"] = self.t
+            if new and self.t > self.hit_cd:
+                dx, dy = O["x"] - H["x"], O["y"] - H["y"]
+                dd = math.hypot(dx, dy) or 1e-6
+                nx, ny = dx / dd, dy / dd
+                hvx, hvy, ovx, ovy = pre["hvx"], pre["hvy"], pre["ovx"], pre["ovy"]
+                closing = (hvx - ovx) * nx + (hvy - ovy) * ny
+                aH, aO = hvx * nx + hvy * ny, -(ovx * nx + ovy * ny)
+                if closing < 1.5 * C.PXFT:                  # grinding / resting contact, not a hit
+                    self._check_taken(taken, bump, dealt, st, H, O)
+                    return
+                self.hit_cd = self.t + 0.1
+                st["hits"] += 1
+                st["wow"] += int(wow)
+                st["impact"] += max(0.0, closing) / C.PXFT
+                st["push"] += max(0.0, aH - aO) / C.PXFT
+                ev = {"t": self.t, "x": (H["x"] + O["x"]) / 2, "y": (H["y"] + O["y"]) / 2, "v": max(0.0, closing) / C.PXFT,
+                      "push": max(0.0, aH - aO) / C.PXFT, "wow": wow, "J": 0.0, "w0": pre["hw"], "wmin": pre["hw"], "who": "us"}
+                self.events.append(ev)
+                self.pending_energy.append(ev)
+                self.events = self.events[-8:]
+                if not self.round_hit:
+                    self.round_hit = True
+                    st["ttfh"].append(self.t - self.round_start)
+        self._check_taken(taken, bump, dealt, st, H, O)
+
+    def _check_taken(self, taken, bump, dealt, st, H, O):
+        if taken:
+            if self.t - self.last_contact["taken"] > 0.02:
+                st["taken"] += 1
+                self.events.append({"t": self.t, "x": (H["x"] + O["x"]) / 2, "y": (H["y"] + O["y"]) / 2, "v": 0.0,
+                                    "push": 0.0, "wow": False, "J": 0.0, "who": "them"})
+                self.events = self.events[-8:]
+            self.last_contact["taken"] = self.t
+        if bump and not dealt and not taken:
+            if self.t - self.last_contact["bump"] > 0.3:
+                st["bumps"] += 1
+            self.last_contact["bump"] = self.t
+
+    def _track_energy(self):
+        if not self.pending_energy:
+            return
+        w = self.H["wpn"]
+        keep = []
+        for ev in self.pending_energy:
+            ev["wmin"] = min(ev["wmin"], w)
+            if self.t - ev["t"] < ENERGY_WINDOW:
+                keep.append(ev)
+            else:
+                ev["J"] = max(0.0, 0.5 * self.I_wpn * (ev["w0"] ** 2 - ev["wmin"] ** 2))
+                self.stats[self.P["mode"]]["energy"] += ev["J"]
+        self.pending_energy = keep
+
+    # ------------------------------------------------------------------ stepping
+    def _control_tick(self):
+        self.bots = self.camera_bots()
+        if self.P["mode"] != "manual":
+            self.cmd = self.ram.ram_ram(self.bots, self.P["recovery"], self.P["fps"], self.t)
+
+    def pvp(self) -> bool:
+        return self.P["mode"] == "manual" and self.P["opp"] == "keyboard"
+
+    def _apply_ctrl(self):
+        d, a = self.data, self.act
+        d.ctrl[a["h_drive_l"]], d.ctrl[a["h_drive_r"]] = self.cmd["left"], self.cmd["right"]
+        d.ctrl[a["o_drive_l"]], d.ctrl[a["o_drive_r"]] = self.opp_cmd
+        d.ctrl[a["h_weapon"]] = M.weapon_u(self.hspec, self.P["hWpn"])
+        d.ctrl[a["o_weapon"]] = M.weapon_u(self.ospec, self.P["oWpn"]) if M.has_weapon(self.ospec) else 0.0
+
+    def step(self, secs: float):
+        """Advance the simulation by `secs` of sim time (in 1 ms record periods)."""
+        m, d, P = self.model, self.data, self.P
+        self.apply_live()
+        for _ in range(max(1, int(round(secs / REC_DT)))):
+            if self.next_ctrl < self.t - 0.5:
+                self.next_ctrl = self.t
+            if self.t >= self.next_ctrl:
+                self.next_ctrl += 1.0 / P["fps"]
+                self._control_tick()
+            if P["mode"] == "manual":       # you drive our robot: WASD (+ arrows unless the opponent is also on keys)
+                l, r = keyboard_command(self.keys, "wasd" if self.pvp() else "both", "shiftleft" if self.pvp() else "shift")
+                self.cmd = {"left": l, "right": r, "speed": (l + r) / 2, "turn": (r - l) / 2}
+            if P["opp"] == "keyboard":
+                self.opp_cmd = keyboard_command(self.keys, "arrows" if self.pvp() else "both", "shiftright" if self.pvp() else "shift")
+            else:
+                self.opp_cmd = self.brain.command(P["opp"], self.t, self.H, self.O, self.sample_at, self.keys)
+            self._apply_ctrl()
+            dist = math.hypot(d.xpos[self.hid][0] - d.xpos[self.oid][0], d.xpos[self.hid][1] - d.xpos[self.oid][1])
+            self.near = dist < P["nearDist"] * M.FT
+            dt = (P["dtNear"] if self.near else P["dtFar"]) / 1000.0
+            m.opt.timestep = dt
+            n = max(1, int(round(REC_DT / dt)))
+            if self.near:
+                for _k in range(n):
+                    mujoco.mj_step(m, d)
+                    self.t += dt
+                    self._check_hits()
+            else:
+                mujoco.mj_step(m, d, nstep=n)
+                self.t += n * dt
+                self._check_hits()
+            self._record()
+            self._track_energy()
+            st = self.stats[P["mode"]]
+            st["time"] += n * dt
+            up, oup = self.H["up"] < 0, self.O["up"] < 0
+            if up and not self.flipped:
+                st["flips"] += 1
+            if oup and not self.oflipped:
+                st["oflips"] += 1
+            self.flipped, self.oflipped = up, oup
+            if 0 < self.pending_reset <= self.t:
+                self.reset_round()
+
+    # ------------------------------------------------------------------ UI snapshot
+    def snapshot(self) -> dict:
+        H, O = self.H, self.O
+        r = self.ram
+        rpm = 60 / (2 * math.pi)
+        return {
+            "t": self.t, "roundT": self.t - self.round_start, "near": self.near,
+            "H": {k: H[k] for k in ("x", "y", "th", "up", "roll")} | {"v": H["v"] / C.PXFT, "w": H["w"] / DEG, "rpm": H["wpn"] * rpm, "lift": H["z"] * 1000},
+            "O": {k: O[k] for k in ("x", "y", "th", "up", "roll")} | {"v": O["v"] / C.PXFT, "w": O["w"] / DEG, "rpm": O["wpn"] * rpm, "lift": O["z"] * 1000},
+            "bots": self.bots, "dbg": dict(r.dbg), "state": r.state, "cmd": self.cmd, "mode": self.P["mode"],
+            "events": self.events, "stats": self.stats,
+            "cal": {"speed": self.P["calSpeed"], "spin": self.P["calSpin"]},
+            "roundEvents": self.round_events, "roundOver": self.round_over, "pvp": self.pvp(),
+            "modelVersion": self.model_version, "arenaFt": 2 * ARENA_HALF / M.FT,
+            "floor": "/floor/" + M.ARENAS[self.P["arena"]]["texture"],
+            "geom": {"px": PX_PER_M, "H": self._draw_geom(self.hspec), "O": self._draw_geom(self.ospec)},
+        }
+
+    @staticmethod
+    def _draw_geom(spec):
+        """Top-down outline for the 2D canvas, in metres in the body frame (+x forward, +y left)."""
+        cam, hl, hw = M.footprint(spec)
+        w = spec.get("weapon", {})
+        return {"camOff": cam, "foot": [spec["footprint"]["x"][0], spec["footprint"]["x"][1], hw],
+                "wedge": bool(spec["collision"]["wedge_hulls"]), "name": spec["name"], "outline": M.outline(spec),
+                "weapon": None if not M.has_weapon(spec) else {"x": w["axle"][0], "r": w["tip_r"], "hw": w["half_width"]},
+                "wheels": [[wh["pos"][0], wh["pos"][1], wh["radius"], wh["half_width"]] for wh in spec["wheels"]]}

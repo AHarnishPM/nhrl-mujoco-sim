@@ -1,0 +1,335 @@
+"""Builds the MuJoCo model (MJCF): an NHRL cage plus two robots from the robot registry.
+
+Robots live in models/robots/<id>/robot.json (geometry, wheels, drive, weapon, mass).
+Each of the two slots ("h" = our robot, "o" = opponent) can be any robot; its physical
+numbers come from that slot's sliders, which default to the robot's spec.
+
+Frames
+------
+World: origin at arena centre, +x east, +y north, +z up (metres).
+Robot bodies: +x forward (weapon end), +y left, +z up; body origin on the floor.
+
+Motors (drive and weapon) use the brushless/DC torque-speed line at the output shaft:
+
+    torque = eff*G*Kt*(u*V - G*Kt*omega)/R,   clipped at eff*G*Kt*I_limit (ESC current limit)
+
+On each side the driven wheel carries the motor; the other wheel(s) on that side are
+locked to it by an equality constraint (belt/chain), so mismatched tire sizes scrub.
+"""
+
+from __future__ import annotations
+
+import json
+
+import numpy as np
+import math
+import pathlib
+
+LB = 0.45359237
+FT = 0.3048
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+ROBOT_DIR = ROOT / "models" / "robots"
+TEX_DIR = ROOT / "models" / "textures"
+
+# NHRL cages (wiki: 3 lb cages are 8'x8'; 30 lb cages, also used here for 12 lb, are 16'x16').
+ARENAS = {
+    "3lb": {"name": "NHRL 3 lb cage (8' x 8')", "half": 4 * FT, "wall_h": 0.6, "texture": "nhrl_floor_3lb.png"},
+    "12lb": {"name": "NHRL 30 lb cage (16' x 16'), used for 12 lb", "half": 8 * FT, "wall_h": 1.2, "texture": "nhrl_floor_12lb.png"},
+}
+
+# per-slot physical parameters: slider key suffix -> (path in robot.json, default when missing)
+SLOT_KEYS = {
+    "Mass": ("mass_lb", 3.0), "BattV": ("drive.battV", 19.5), "DriveKv": ("drive.kv", 2100), "DriveGear": ("drive.gear", 27),
+    "DriveR": ("drive.R", 0.22), "DriveEff": ("drive.eff", 0.85), "DriveIlim": ("drive.ilim", 8), "TireMu": ("drive.tireMu", 0.8),
+    "WpnKv": ("weapon.kv", 1800), "WpnR": ("weapon.R", 0.045), "WpnIlim": ("weapon.ilim", 45), "WpnRatio": ("weapon.ratio", 1.0),
+    "WpnDrag": ("weapon.drag", 10),
+}
+
+
+# ----------------------------------------------------------------------------- registry
+def load_robots() -> dict:
+    robots = {}
+    for f in sorted(ROBOT_DIR.glob("*/robot.json")):
+        spec = json.loads(f.read_text())
+        spec["_dir"] = f.parent
+        spec["_mesh_dir"] = (f.parent / spec["mesh_dir"]).resolve() if spec.get("mesh_dir") else f.parent
+        spec.setdefault("id", f.parent.name)
+        robots[spec["id"]] = spec
+    return robots
+
+
+ROBOTS = load_robots()
+
+
+def spec_value(spec, path, default):
+    cur = spec
+    for part in path.split("."):
+        if not isinstance(cur, dict) or part not in cur:
+            return default
+        cur = cur[part]
+    return cur
+
+
+def slot_defaults(robot_id: str, slot: str) -> dict:
+    spec = ROBOTS[robot_id]
+    return {f"{slot}{k}": spec_value(spec, path, d) for k, (path, d) in SLOT_KEYS.items()}
+
+
+def slot_phys(P: dict, slot: str) -> dict:
+    return {k: P[f"{slot}{k}"] for k in SLOT_KEYS}
+
+
+def has_weapon(spec) -> bool:
+    return spec.get("weapon", {}).get("type", "none") != "none"
+
+
+def footprint(spec):
+    """(camera offset from body origin, half-length, half-width) of the top-down footprint."""
+    fx = spec["footprint"]["x"]
+    return (fx[0] + fx[1]) / 2, (fx[1] - fx[0]) / 2, spec["footprint"]["half_width"]
+
+
+_OUTLINES: dict = {}
+
+
+def outline(spec):
+    """Top-down outline polygons (body frame, metres) of the collision geometry, for the 2D canvas."""
+    if spec["id"] in _OUTLINES:
+        return _OUTLINES[spec["id"]]
+    import trimesh
+    from scipy.spatial import ConvexHull
+    out = {"body": [], "wedge": []}
+    c = spec["collision"]
+    for kind, names in (("body", c["body_hulls"]), ("wedge", c["wedge_hulls"])):
+        for h in names:
+            try:
+                v = trimesh.load(spec["_mesh_dir"] / f"{h}.stl").vertices[:, :2]
+                hull = ConvexHull(v)
+                pts = v[hull.vertices]
+                if len(pts) > 24:
+                    pts = pts[np.linspace(0, len(pts) - 1, 24).astype(int)]
+                out[kind].append(np.round(pts, 4).tolist())
+            except Exception:
+                pass
+    for b in c.get("body_boxes", []):
+        (sx, sy, _), (px, py, _) = b["size"], b["pos"]
+        out["body"].append([[px - sx, py - sy], [px + sx, py - sy], [px + sx, py + sy], [px - sx, py + sy]])
+    _OUTLINES[spec["id"]] = out
+    return out
+
+
+# ----------------------------------------------------------------------------- motors
+def kt(kv: float) -> float:
+    return 60.0 / (2 * math.pi * kv)
+
+
+def motor_affine(V, kv, R, G, eff, i_lim):
+    k = kt(kv)
+    return eff * G * k * V / R, eff * G * G * k * k / R, eff * G * k * i_lim
+
+
+def drive_prms(ph):
+    return motor_affine(ph["BattV"], ph["DriveKv"], ph["DriveR"], ph["DriveGear"], ph["DriveEff"], ph["DriveIlim"])
+
+
+def weapon_prms(ph, spec):
+    if not has_weapon(spec):
+        return 0.0, 0.0, 0.0, 1e-6
+    gain, slope, lim = motor_affine(ph["BattV"], ph["WpnKv"], ph["WpnR"], ph["WpnRatio"], 1.0, ph["WpnIlim"])
+    loss = ph["WpnDrag"] / 100.0
+    return gain, slope, lim, slope * loss / max(1e-6, 1 - loss)
+
+
+def weapon_u(spec, throttle):
+    """Stick throttle -> motor drive fraction. Robots whose weapon speed was measured against stick
+    position carry a weapon.throttle_map ([[stick, fraction of full speed], ...]); others are linear."""
+    tm = spec.get("weapon", {}).get("throttle_map")
+    if not tm:
+        return throttle
+    xs, ys = zip(*tm)
+    t = min(max(throttle, xs[0]), xs[-1])
+    for i in range(1, len(xs)):
+        if t <= xs[i]:
+            f = (t - xs[i - 1]) / max(1e-9, xs[i] - xs[i - 1])
+            return ys[i - 1] + f * (ys[i] - ys[i - 1])
+    return ys[-1]
+
+
+def weapon_steady_omega(ph, spec, throttle):
+    gain, slope, lim, drag = weapon_prms(ph, spec)
+    return gain * weapon_u(spec, throttle) / (slope + drag) if has_weapon(spec) else 0.0
+
+
+def weapon_inertia_axial(spec) -> float:
+    if not has_weapon(spec):
+        return 1e-9
+    I, a = spec["weapon"]["inertia"], spec["weapon"]["axis"]
+    return sum(a[i] * I[i][j] * a[j] for i in range(3) for j in range(3))
+
+
+# ----------------------------------------------------------------------------- MJCF
+def _mesh_name(spec, fname):
+    return f"{spec['id']}__{pathlib.Path(fname).stem}"
+
+
+def _assets(spec):
+    files = []
+    if spec.get("visual_mesh"):
+        files.append(spec["visual_mesh"])
+    files += [w["mesh"] for w in spec["wheels"] if w.get("mesh")]
+    c = spec["collision"]
+    files += [h + ".stl" for h in c["body_hulls"] + c["wedge_hulls"]]
+    if has_weapon(spec):
+        files += [h + ".stl" for h in spec["weapon"].get("hulls", [])]
+        if spec["weapon"].get("mesh"):
+            files.append(spec["weapon"]["mesh"])
+    return {(_mesh_name(spec, f), (spec["_mesh_dir"] / f).as_posix()) for f in files}
+
+
+def _chassis_inertial(spec, ph):
+    total = ph["Mass"] * LB
+    wheel_m = sum(w["mass"] for w in spec["wheels"])
+    wpn_m = spec["weapon"]["mass"] if has_weapon(spec) else 0.001
+    m_ch = max(0.05, total - wheel_m - wpn_m)
+    extras = spec.get("extra_masses", [])
+    m_cad = max(0.01, m_ch - sum(e["mass"] for e in extras))
+    c0 = spec["chassis_com_cad"]
+    com = [(m_cad * c0[i] + sum(e["mass"] * e["pos"][i] for e in extras)) / m_ch for i in range(3)]
+    if spec.get("chassis_inertia_full"):        # from the CAD (about the chassis COM), scaled with the mass slider
+        k = m_ch / spec.get("chassis_mass_nominal", m_ch)
+        return m_ch, com, tuple(k * x for x in spec["chassis_inertia_full"])
+    lx, ly, lz = spec["chassis_inertia_box"]
+    return m_ch, com, (m_ch * (ly * ly + lz * lz) / 12, m_ch * (lx * lx + lz * lz) / 12, m_ch * (lx * lx + ly * ly) / 12, 0.0, 0.0, 0.0)
+
+
+def _robot_xml(p, name, spec, ph, pos, yaw, rgba, wcol, P):
+    m_ch, com, inert = _chassis_inertial(spec, ph)
+    bmu, tmu = P["bodyMu"], ph["TireMu"]
+    geoms = []
+    if spec.get("visual_mesh"):
+        geoms.append(f'<geom name="{p}_vis" type="mesh" mesh="{_mesh_name(spec, spec["visual_mesh"])}" contype="0" conaffinity="0" group="1" rgba="{rgba}"/>')
+    c = spec["collision"]
+    for i, b in enumerate(c.get("body_boxes", [])):
+        vis = b.get("visible", False)
+        geoms.append(f'<geom name="{p}_c_body_box{i}" type="box" size="{b["size"][0]} {b["size"][1]} {b["size"][2]}" '
+                     f'pos="{b["pos"][0]} {b["pos"][1]} {b["pos"][2]}" group="{1 if vis else 3}" rgba="{rgba if vis else "0 0 0 0"}" friction="{bmu} 0.005 0.0001"/>')
+        if vis:   # direction arrow on top of plain box robots
+            top = b["pos"][2] + b["size"][2] + 0.002
+            geoms.append(f'<geom type="box" size="{b["size"][0] * 0.3} {b["size"][1] * 0.12} 0.002" pos="{b["size"][0] * 0.55} 0 {top}" '
+                         f'contype="0" conaffinity="0" group="1" rgba="1 1 1 1"/>')
+    for kind, hulls in (("body", c["body_hulls"]), ("wedge", c["wedge_hulls"])):
+        for h in hulls:
+            geoms.append(f'<geom name="{p}_c_{kind}_{h}" type="mesh" mesh="{_mesh_name(spec, h + ".stl")}" group="3" rgba="0 0 0 0" '
+                         f'friction="{bmu} 0.005 0.0001"/>')
+    wheels = []
+    for w in spec["wheels"]:
+        r, hw, wm = w["radius"], w["half_width"], w["mass"]
+        iax, itr = 0.5 * wm * r * r, wm * (3 * r * r + 4 * hw * hw) / 12
+        vis = ""
+        if w.get("mesh"):
+            o = w["mesh_offset"]
+            vis = f'<geom type="mesh" mesh="{_mesh_name(spec, w["mesh"])}" pos="{o[0]:.5f} {o[1]:.5f} {o[2]:.5f}" contype="0" conaffinity="0" group="1" rgba="0.08 0.08 0.08 1"/>'
+        shown = "0.08 0.08 0.08 1" if not w.get("mesh") else "0 0 0 0"
+        wheels.append(f"""
+      <body name="{p}_{w['name']}" pos="{w['pos'][0]:.5f} {w['pos'][1]:.5f} {w['pos'][2]:.5f}">
+        <joint name="{p}_{w['name']}_j" type="hinge" axis="0 1 0" damping="0.0005" armature="0.0003"/>
+        <inertial pos="0 0 0" mass="{wm}" diaginertia="{itr:.3g} {iax:.3g} {itr:.3g}"/>
+        <geom name="{p}_t_{w['name']}" type="cylinder" size="{r:.5f} {hw:.5f}" quat="0.70710678 0.70710678 0 0"
+              friction="{tmu} 0.005 0.0001" group="{1 if not w.get('mesh') else 3}" rgba="{shown}"/>
+        {vis}
+      </body>""")
+    if has_weapon(spec):
+        W = spec["weapon"]
+        wg, ws, wl, wd = weapon_prms(ph, spec)
+        I = W["inertia"]
+        wfull = f"{I[0][0]:.6g} {I[1][1]:.6g} {I[2][2]:.6g} {I[0][1]:.6g} {I[0][2]:.6g} {I[1][2]:.6g}"
+        wmask = 5 if P["wpnFloor"] else 1                 # bit 1: robots/walls, bit 4: floor
+        wgeoms = "".join(f'<geom name="{p}_c_weapon_{h}" type="mesh" mesh="{_mesh_name(spec, h + ".stl")}" group="3" rgba="0 0 0 0" '
+                         f'friction="0.4 0.005 0.0001" contype="{wmask}" conaffinity="{wmask}"/>' for h in W.get("hulls", []))
+        if W.get("mesh"):
+            wgeoms += f'<geom type="mesh" mesh="{_mesh_name(spec, W["mesh"])}" contype="0" conaffinity="0" group="1" rgba="{wcol}"/>'
+        a = W["axis"]
+        weapon = f"""
+      <body name="{p}_wpn" pos="{W['axle'][0]} {W['axle'][1]} {W['axle'][2]}">
+        <joint name="{p}_wpn_j" type="hinge" axis="{a[0]} {a[1]} {a[2]}" armature="1.5e-5" damping="{wd:.6g}"/>
+        <inertial pos="0 0 0" mass="{W['mass']}" fullinertia="{wfull}"/>
+        {wgeoms}
+      </body>"""
+    else:
+        weapon = f"""
+      <body name="{p}_wpn" pos="0 0 0.02">
+        <joint name="{p}_wpn_j" type="hinge" axis="0 -1 0" damping="1e-6"/>
+        <inertial pos="0 0 0" mass="0.001" diaginertia="1e-9 1e-9 1e-9"/>
+      </body>"""
+    body = f"""
+    <body name="{name}" pos="{pos[0]} {pos[1]} 0.001" euler="0 0 {yaw}">
+      <freejoint name="{name}_root"/>
+      <inertial pos="{com[0]:.5f} {com[1]:.5f} {com[2]:.5f}" mass="{m_ch:.5f}" fullinertia="{' '.join(f'{x:.6g}' for x in inert)}"/>
+      {''.join(geoms)}
+      {''.join(wheels)}
+      {weapon}
+    </body>"""
+    # belt/chain coupling: every non-driven wheel follows the driven wheel on its side
+    eq = []
+    driven = {w["side"]: w["name"] for w in spec["wheels"] if w.get("driven")}
+    for w in spec["wheels"]:
+        if not w.get("driven"):
+            eq.append(f'<joint joint1="{p}_{w["name"]}_j" joint2="{p}_{driven[w["side"]]}_j" polycoef="0 1 0 0 0" solref="0.002 1"/>')
+    dg, ds, dl = drive_prms(ph)
+    wg, ws, wl, _ = weapon_prms(ph, spec)
+    acts = [f'<general name="{p}_drive_{s}" joint="{p}_{driven[s]}_j" ctrllimited="true" ctrlrange="-1 1" gaintype="fixed" '
+            f'gainprm="{dg:.6g}" biastype="affine" biasprm="0 0 {-ds:.6g}" forcelimited="true" forcerange="{-dl:.6g} {dl:.6g}"/>'
+            for s in ("l", "r")]
+    acts.append(f'<general name="{p}_weapon" joint="{p}_wpn_j" ctrllimited="true" ctrlrange="0 1" gaintype="fixed" '
+                f'gainprm="{wg:.6g}" biastype="affine" biasprm="0 0 {-ws:.6g}" forcelimited="true" forcerange="{-max(wl, 1e-6):.6g} {max(wl, 1e-6):.6g}"/>')
+    return body, eq, acts
+
+
+def build_xml(P: dict) -> str:
+    ar = ARENAS[P["arena"]]
+    A, T, WH = ar["half"], 0.0127, ar["wall_h"]
+    hs, os_ = ROBOTS[P["hType"]], ROBOTS[P["oType"]]
+    assets = sorted(_assets(hs) | _assets(os_))
+    mesh_xml = "".join(f'<mesh name="{n}" file="{f}"/>' for n, f in assets)
+    hb, he, ha = _robot_xml("h", "huey", hs, slot_phys(P, "h"), (-A / 2, -A / 2), 0.785, "0.62 0.64 0.70 1", "0.85 0.2 0.2 1", P)
+    ob, oe, oa = _robot_xml("o", "opp", os_, slot_phys(P, "o"), (A / 2, A / 2), -2.356, "0.30 0.52 0.85 1", "0.95 0.75 0.2 1", P)
+    bmu = P["bodyMu"]
+    walls = "".join(
+        f'<geom name="wall_{n}" type="box" size="{sx} {sy} {WH / 2}" pos="{px} {py} {WH / 2}" material="wall_mat" '
+        f'friction="{bmu} 0.005 0.0001" priority="1" contype="1" conaffinity="1"/>'
+        for n, sx, sy, px, py in (("n", A + 2 * T, T, 0, A + T), ("s", A + 2 * T, T, 0, -A - T), ("e", T, A, A + T, 0), ("w", T, A, -A - T, 0)))
+    # The real cages are closed boxes (lexan walls + roof): an invisible roof keeps thrown robots inside.
+    walls += (f'<geom name="roof" type="box" size="{A} {A} {T}" pos="0 0 {WH + T}" group="3" rgba="0 0 0 0" '
+              f'friction="{bmu} 0.005 0.0001" priority="1" contype="1" conaffinity="1"/>')
+    eqs = "".join(he + oe)
+    return f"""<mujoco model="nhrl_{P['arena']}_{P['hType']}_vs_{P['oType']}">
+  <compiler angle="radian"/>
+  <option timestep="{P['dtFar'] / 1000:.6g}" integrator="implicit" gravity="0 0 -9.81"/>
+  <size memory="128M"/>
+  <visual>
+    <global offwidth="1280" offheight="960"/>
+    <headlight ambient="0.4 0.4 0.4" diffuse="0.6 0.6 0.6" specular="0.1 0.1 0.1"/>
+    <map znear="0.005"/>
+  </visual>
+  <asset>
+    <texture name="floor_tex" type="2d" file="{(TEX_DIR / ar['texture']).as_posix()}"/>
+    <material name="floor_mat" texture="floor_tex" texrepeat="1 1" reflectance="0.02"/>
+    <material name="wall_mat" rgba="0.75 0.8 0.85 0.12"/>
+    {mesh_xml}
+  </asset>
+  <default>
+    <geom condim="3" solref="0.003 1" solimp="0.95 0.99 0.001" contype="5" conaffinity="5"/>
+  </default>
+  <worldbody>
+    <light pos="0 0 3" dir="0 0 -1" directional="true" diffuse="0.8 0.8 0.8"/>
+    <geom name="floor" type="plane" size="{A} {A} 0.05" material="floor_mat" friction="0.05 0.005 0.0001" contype="4" conaffinity="4"/>
+    {walls}
+    {hb}
+    {ob}
+  </worldbody>
+  {'<equality>' + eqs + '</equality>' if eqs else ''}
+  <actuator>
+    {''.join(ha + oa)}
+  </actuator>
+</mujoco>
+"""

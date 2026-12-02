@@ -1,0 +1,113 @@
+{
+ "id": "box12",
+ "name": "Box pusher, 12 lb (generic placeholder)",
+ "class": "12lb",
+ "mesh_dir": null,
+ "visual_mesh": null,
+ "collision": {
+  "body_hulls": [],
+  "wedge_hulls": [],
+  "body_boxes": [
+   {
+    "size": [
+     0.165,
+     0.15,
+     0.04
+    ],
+    "pos": [
+     0,
+     0,
+     0.052
+    ],
+    "visible": true
+   }
+  ]
+ },
+ "footprint": {
+  "x": [
+   -0.165,
+   0.165
+  ],
+  "half_width": 0.15
+ },
+ "mass_lb": 12.0,
+ "chassis_com_cad": [
+  0,
+  0,
+  0.052
+ ],
+ "chassis_inertia_box": [
+  0.33,
+  0.3,
+  0.08
+ ],
+ "extra_masses": [],
+ "wheels": [
+  {
+   "name": "fl",
+   "side": "l",
+   "driven": true,
+   "pos": [
+    0.1,
+    0.12,
+    0.04
+   ],
+   "radius": 0.04,
+   "half_width": 0.014,
+   "mass": 0.12
+  },
+  {
+   "name": "fr",
+   "side": "r",
+   "driven": true,
+   "pos": [
+    0.1,
+    -0.12,
+    0.04
+   ],
+   "radius": 0.04,
+   "half_width": 0.014,
+   "mass": 0.12
+  },
+  {
+   "name": "rl",
+   "side": "l",
+   "driven": false,
+   "pos": [
+    -0.1,
+    0.12,
+    0.04
+   ],
+   "radius": 0.04,
+   "half_width": 0.014,
+   "mass": 0.12
+  },
+  {
+   "name": "rr",
+   "side": "r",
+   "driven": false,
+   "pos": [
+    -0.1,
+    -0.12,
+    0.04
+   ],
+   "radius": 0.04,
+   "half_width": 0.014,
+   "mass": 0.12
+  }
+ ],
+ "coupling": "chain: rear locked to front",
+ "drive": {
+  "kv": 1100,
+  "gear": 16,
+  "R": 0.06,
+  "eff": 0.85,
+  "ilim": 30,
+  "battV": 22.2,
+  "tireMu": 0.9,
+  "notes": "generic 6S brushless gearmotor guess"
+ },
+ "weapon": {
+  "type": "none"
+ }
+}

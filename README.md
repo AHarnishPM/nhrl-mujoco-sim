@@ -1,0 +1,172 @@
+# NHRL MuJoCo guidance sim
+
+Any two robots from `models/robots/` fight in an NHRL cage in MuJoCo: the 8×8 ft 3 lb cage
+or the 16×16 ft cage used for 12 lb (and 30 lb). Our robot runs your control logic
+(`ram_ram` port, PN + pointing, intercept) through the same camera model as the real
+pipeline, or you drive it yourself. The opponent is driven by you or a script. Every value
+is a slider.
+
+New to the project (person or Claude)? Read `CLAUDE.md` first: it records the design decisions,
+conventions, measured results and open questions. Longer write-ups are in `docs/reports/`, and the
+original browser-only kinematic sandbox is in `html_sandbox/`.
+
+## Run it
+
+```bash
+pip install -r requirements.txt   # Python 3.10+; full steps in INSTALL.md
+python run.py                     # control panel at http://127.0.0.1:8765
+```
+
+The panel has a **2D top-down** view and a **3D view** (button or V key). The 3D view
+follows robot and arena changes. `--viewer` still opens MuJoCo's native window
+(`mjpython run.py --viewer` on macOS), but only for the starting model: it closes itself if
+you change robot or arena, because relaunching it in the same process crashes on macOS.
+
+**Driving**
+
+| Setup | Our robot (grey, pink corner) | Opponent (blue, teal corner) |
+| --- | --- | --- |
+| Opponent driver = You | your logic | arrows / WASD, Shift = half power, Q / E = weapon −/+ |
+| **PVP**: Our logic = Manual and Opponent driver = You | WASD, Left Shift, Q / E weapon | arrows, Right Shift, `,` / `.` weapon |
+| Our logic = Manual, scripted opponent | arrows / WASD, Shift, Q / E | script |
+
+Space pauses, Enter resets the round. **Save settings / Load settings** export and import
+JSON; `python run.py --config file.json` starts from one. Settings files saved before the
+robot roster existed still load: the old single set of physics keys is applied to both robots.
+
+## Robots and arenas
+
+Pick **Arena**, **Our robot** and **Opponent robot** at the top of the controller. Picking a
+robot loads its specs (mass, battery, drive motor, gearing, ESC limit, tire μ, weapon motor)
+into that robot's own physics sliders, and the model rebuilds right away.
+
+| id | What | Notes |
+| --- | --- | --- |
+| `bink` | Bink (Peter Bar Kit), 3 lb | from the CAD + BOM |
+| `bink_noplow` | Bink without the plow | same robot, wedge hulls removed |
+| `box3` | 3 lb box pusher, no weapon | Bink drive |
+| `box12` | 12 lb box pusher, no weapon | **placeholder** drive specs until the team's 12 lb robots are imported |
+| `apollo` | Apollo (Kinetic, 12 lb vertical spinner), fork config | from the CAD + BOM + Fall 2025 / Spring 2026 reports, see below |
+
+Each robot is a folder with a `robot.json` (geometry, wheels, drive and weapon specs) and
+optional meshes. Name collision meshes `col_*` and list them as `body_hulls`, `wedge_hulls`
+or weapon `hulls`, because the scoring classifies contacts by those groups.
+
+The camera frame is always 700 px = arena width (as in your pipeline), so in the 16 ft cage
+one pixel is twice as far. Gains that are per pixel (the speed PIDs) act half as strongly
+there; the angle-based ones don't change.
+
+**Floors** (`models/textures/nhrl_floor_{3lb,12lb}.png`, 2048 px) are rebuilt from real cage
+footage. The 3 lb floor (NHRL logo, octagon, pink/teal corners) comes from the median of a
+top-down match video, so the robots disappear. The 12 lb floor (Pro Tour layout) comes from a
+perspective-corrected photo. Both were then cleaned: lighting normalized, every pixel
+classified into the paint colours, debris and scuffs removed, and repeated stencils
+rebuilt from all their copies. They're re-coloured with unwashed paint colours and seams.
+The helper code is in `tools/floor_reconstruction/`. `tools/make_floor.py` still makes a
+plain procedural floor if you want one.
+
+## Apollo
+
+Built by `tools/robot_import/build_apollo.py` from the Fusion STL (fork configuration). The
+right long stabilizing fork was missing in the export, so the left one is mirrored. A stray
+screw and the spacer where the second fork mounts are dropped.
+
+| Piece | Value | Source |
+| --- | --- | --- |
+| Mass | 12.0 lb total: chassis 4.13 kg, weapon 1.15 kg, wheels 35–50 g each | BOM part weights; unlisted parts from volume × density, scaled to the 12 lb weigh-in |
+| Weight split | 88% on the front wheels, 12% on the rear (cleated) wheels; COM 16 mm left of centre (battery side) | CAD + masses (the Spring report says most weight is over the front wheels) |
+| Weapon | Steel cross blade 879 g + pulleys, interfaces, bolts: I = 2.96e-3 kg·m² (blade alone 2.81e-3, which matches the report's 153.6 oz·in²); tip radius 108 mm | CAD, BOM, Fall report |
+| Weapon motor | BadAss 3520-880kv, 0.014 Ω; 1.43:1 belt ratio (sleeve groove r 0.975 in, pulley groove r 1.407 in); V-Good 120A ESC; drag fitted so 100% gives 13,200 rpm | maker's page, CAD, Spring report |
+| Weapon throttle | Slider = stick %. Speed follows the measured curve: 50% → 10,500 rpm, 60% → 10,820, 70% → 12,720, 80%+ → 13,200 | Spring 2026 frequency test |
+| Drive | Per side: BadAss 2320-1090kv (0.056 Ω) + Repeat Ultra Mk2 14:1 on the front wheel; rear wheel belted 1:1; Repeat AM32 35A ESC | BOM, maker's pages |
+| Wheels | Front urethane tread r = 1.45 in, rear cleated r = 1.545 in (cleat tips), tire μ 1.0 (estimate) | CAD |
+| Battery | GNB 6S LiHV 4500 mAh (22.8 V nominal, 26.1 V full); sim uses 24 V under load | BOM |
+
+Behaviour the sim produces (check against the real robot):
+
+- Top speed is 23.6 ft/s (16 mph) at no load. The Fall report quotes "over 8 mph". If the
+  real robot is closer to 8–10 mph, lower Drive kv or battery voltage, or raise the gear ratio.
+- 0 → 90% weapon speed takes about 2.9 s at full stick.
+- Angular momentum is about 3.3 N·m·s at 60% stick, roughly 17× Bink's. Apollo's weight over its
+  wheel track resists about 12 N·m of roll torque, so it starts lifting a side above about 210°/s
+  of turning at that weapon speed. A full spin
+  turn reaches about 280°/s, with 40° of roll, and the stabilizing forks touch the floor when
+  it pitches or brakes hard. This matches the reports' "chassis lifts while turning" and
+  "forks stop it tipping forward".
+
+## What's modelled (and from where)
+
+| Piece | Model | Source |
+| --- | --- | --- |
+| Geometry | CAD meshes for looks; convex hulls of the plow, front/side armor, rails, butt and weapon disks for collision | Bink STEP |
+| Mass | 3.0 lb total (slider) incl. 140 g battery; chassis COM from the CAD with BOM materials | CAD + BOM + battery page |
+| Drive | Per side: Repeat Drive Max (2100 kv, 27:1) on the front wheel; a belt constraint locks the rear wheel to the same rpm. 37 mm LEGO fronts vs 43.2 mm rears, so the tires scrub like the real belt drive | BOM, Repeat |
+| Drive motor | Torque–speed line from kv, winding resistance and battery voltage, capped by the AM32 current limit (8 A/side default) | Repeat AM32 dual ESC |
+| Battery | 5S; "voltage under load" slider, default 19.5 V | Palm Power 5S 850 mAh |
+| Weapon | One spinning hinge joint, 275 g, inertia 1.13×10⁻⁴ kg·m² from the AR500 disk geometry; 2836 1800 kv motor curve, 45 A ESC limit, 1.12:1 belt ratio, drag slider. Per-robot **target weapon power** (default 60% → ~16,900 rpm) | CAD, BOM |
+| Gyro | Not hand-coded: it comes from the rigid-body dynamics of the spinning weapon on the chassis | — |
+| Cage | ¾" plywood floor with Behr Pro i300 dead-flat latex; LEGO tire μ slider (default 0.8, an estimate). Closed box (walls + roof), as the real cages are | NHRL wiki |
+| Physics step | Implicit integrator, 0.2 ms apart and 0.1 ms near contact. Larger steps make the gyro numerically unstable | tested |
+
+**Not accurate:** what a weapon hit does to the target. There's no armor compression or
+deformation, so treat hits as "the weapon made contact" events and don't read much into
+launch heights or the energy-per-hit numbers.
+
+## What the physics says about Bink's driving (check these against the real robot)
+
+| Measure | Weapon off | Weapon 60% (16.9k rpm) |
+| --- | --- | --- |
+| Top speed | 9.5 ft/s | 9.5 ft/s |
+| 0 → 63% of top speed | 0.23 s | 0.23 s |
+| Spin in place, full turn | ~1,400°/s | ~160°/s, wobbling, one side lifts |
+| Turn rate at turn = 0.2 | ~350°/s | ~135°/s |
+| Spin-up 0 → 60% from rest | — | ~1 s, no tipping (<0.4°) |
+
+The weapon stores about 0.19 N·m·s of angular momentum. Turning at more than about 280°/s
+needs more roll torque than Bink's weight can resist, and even gentler turns move load
+from one side to the other, so turning is gyro-limited at about 110–180°/s.
+
+## Batch runs and tuning
+
+```bash
+python -m hueysim.bench                                    # defaults vs 7 scripted opponents
+python -m hueysim.bench --set mode=legacy --secs 120
+python -m hueysim.bench --sweep pnTurnKp=0.004,0.008,0.012
+python -m hueysim.tune --mode pn --budget 100 --out tuned_pn.json
+```
+
+Bink tunings (weapons fixed at 50%, scored with the contact-type points below) are in
+`presets/`: `bink_legacy_tuned.json` (your `ram_ram` logic with new gains) and
+`bink_pn_tuned.json` (also the built-in default). On fresh seeds they tie: 19.0 ± 0.5 vs
+18.4 ± 0.5 points/min, against 16.4 for the current gains. `presets/old_huey_model/` holds
+the earlier Huey tunings.
+
+Scoring (sliders under "Scoring"): our weapon → their body +1, weapon clash +0.5, wedge
+on wedge +0.25, our wedge → their body +0.25, their weapon → our body −1, their weapon → our
+wedge −0.5. A round ends at a ±1 event or after N = 2 scoring events. Bench scenarios use
+opponents `bink`, `bink_noplow` and `box3` (e.g. `--scen bink:turret,box3:evade`).
+
+## Files
+
+```
+run.py                   start the panel (+ optional native viewer)
+hueysim/params.py        every slider: range, default, live vs on-reset
+hueysim/model.py         robot registry, arenas, MJCF builder, motor/ESC/battery model
+hueysim/control.py       ram_ram port + PN + intercept + estimator
+hueysim/opponents.py     keyboard + scripted opponents
+hueysim/sim.py           physics loop, adaptive timestep, camera model, hit stats, calibration
+hueysim/server.py        real-time runner + HTTP API for the panel
+hueysim/web/index.html   the control panel (2D canvas + three.js 3D view)
+hueysim/web/vendor/      three.js 0.170 (MIT), served locally so it works offline
+models/robots/<id>/      one robot.json per robot
+hueysim/bench.py, tune.py
+models/meshes/bink/      CAD-derived visual + collision meshes and derived inertias
+models/meshes/huey_legacy/  the old Huey meshes
+models/textures/         generated floor textures (+ your logo.png)
+tools/make_floor.py      floor texture generator
+tools/robot_import/      CAD -> robot model scripts (build_apollo.py)
+tools/dev/characterize_robot.py  physics sanity check for any robot
+docs/reports/            tuning and slider-effects reports
+html_sandbox/            the original single-file browser sandbox
+CLAUDE.md                project context for whoever picks this up next
+```

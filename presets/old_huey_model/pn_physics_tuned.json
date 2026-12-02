@@ -1,0 +1,16 @@
+{
+ "mode": "pn",
+ "pnTurnKp": 0.0095,
+ "pnTurnKd": 0.001,
+ "pnSpeedKp": 0.007,
+ "N": 2.4,
+ "alignFar": 0.38,
+ "cutoff": 65,
+ "pnOff": 1.4,
+ "pnFull": 3.1,
+ "pnMax": 0.85,
+ "velWin": 60,
+ "latComp": 20,
+ "speedExp": 0.5,
+ "tp": 0.8
+}

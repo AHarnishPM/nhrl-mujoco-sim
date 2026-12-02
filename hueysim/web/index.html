@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>NHRL MuJoCo Sim</title>
+<script type="importmap">{"imports": {"three": "/vendor/three.module.min.js", "three/addons/": "/vendor/"}}</script>
+<style>
+  html,body{margin:0;height:100%;background:#14161b;color:#dde1ea;font:12px/1.35 system-ui,-apple-system,Segoe UI,sans-serif}
+  body{display:flex;overflow:hidden}
+  #left{flex:1;display:flex;align-items:center;justify-content:center;min-width:0;position:relative}
+  #c,#c3{width:min(92vh,calc(100vw - 440px));height:min(92vh,calc(100vw - 440px));background:#22252d;border-radius:6px;box-shadow:0 0 0 1px #333}
+  #c3{display:none}
+  #viewbar{position:absolute;top:8px;right:12px;z-index:2}
+  #viewbar button.on{background:#3b5a86;border-color:#5b86c4}
+  #side{width:410px;overflow-y:auto;padding:10px 14px 30px;background:#1a1d23;border-left:1px solid #2c2f36;box-sizing:border-box}
+  h1{font-size:14px;margin:2px 0 6px}
+  h2{font-size:12px;margin:14px 0 6px;color:#8fc4ff;border-bottom:1px solid #2f333b;padding-bottom:3px;text-transform:uppercase;letter-spacing:.04em}
+  .row{display:grid;grid-template-columns:180px 1fr 52px;align-items:center;gap:6px;margin:3px 0}
+  .row input[type=range]{width:100%}
+  .row.sel{grid-template-columns:110px 1fr}
+  .row.sel select{width:100%;min-width:0}
+  .val{text-align:right;font-variant-numeric:tabular-nums;color:#fff}
+  .tag{color:#ffd479;font-size:10px;margin-left:4px}
+  select,button{background:#2a2e37;color:#dde1ea;border:1px solid #444a55;border-radius:4px;padding:3px 6px;font:inherit}
+  button{cursor:pointer;margin:0 4px 4px 0}
+  button:hover{background:#343945}
+  label.chk{display:flex;gap:6px;align-items:center;margin:4px 0}
+  .help{color:#99a0ad;font-size:11px;margin:4px 0}
+  #hud{font:11px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;background:#101216;border:1px solid #2c2f36;border-radius:4px;padding:6px 8px;white-space:pre;margin-top:6px}
+  table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;margin-top:4px}
+  td,th{padding:2px 4px;text-align:right;border-bottom:1px solid #2c2f36;font-weight:normal}
+  th{color:#99a0ad}
+  td:first-child,th:first-child{text-align:left}
+  tr.active td{color:#ffd479}
+  #toast{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);background:#000c;padding:6px 12px;border-radius:4px;display:none}
+  #conn{position:absolute;top:10px;left:14px;color:#ff8080;display:none}
+</style>
+</head>
+<body>
+<div id="left"><div id="viewbar"><button id="v2d" class="on">2D top-down</button><button id="v3d">3D view</button></div>
+<canvas id="c" width="700" height="700"></canvas><div id="c3"></div><div id="toast"></div><div id="conn">Lost connection to the sim server: is <code>python run.py</code> still running?</div></div>
+<div id="side">
+  <h1>NHRL MuJoCo sim</h1>
+  <div class="help">Any two robots from <code>models/robots/</code> in an NHRL cage, with drive motors, belts, tires and spinning weapons with real gyro.
+  Our robot is <b>grey</b> (red weapon, starts in the pink corner); the opponent is <b style="color:#6fb3ff">blue</b> (teal corner).<br>
+  <b>Opponent driver = You:</b> arrows / WASD, Shift = half power, Q / E = lower / raise its weapon.<br>
+  <b>PVP</b> (Our logic = Manual and Opponent driver = You): our robot = WASD, Left Shift, Q / E weapon;
+  opponent = arrows, Right Shift, , / . weapon.<br>
+  Space = pause · Enter = reset round · V = 2D / 3D. A <i>hit</i> = a new contact between our weapon disks and the opponent; <i>taken</i> = their weapon on our body.
+  <i>Impact</i> = closing speed, <i>push</i> = our approach speed minus theirs (just before contact). Impact energy is not modelled accurately (no armor deformation); drive + gyro are.</div>
+  <div>
+    <button id="bReset">Reset round</button><button id="bStats">Reset stats</button><button id="bPause">Pause</button>
+    <button id="bSave">Save settings</button><button id="bLoad">Load settings</button><button id="bCal">Recalibrate</button>
+    <input type="file" id="fileIn" accept=".json" style="display:none">
+  </div>
+  <div id="hud">connecting…</div>
+  <h2>Stats (per mode)</h2>
+  <table id="stats"></table>
+  <div id="controls"></div>
+</div>
+<script type="module">
+const DEG = Math.PI / 180, ARENA = 700;
+let PXFT = ARENA / 8;
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+let S = null, spec = null, P = {}, resetKeys = new Set();
+const trailH = [], trailO = [];
+const MODES = { legacy: 'Current', pn: 'PN', intercept: 'Intercept', manual: 'Manual' };
+const inputs = {};
+
+const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json());
+function toast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => t.style.display = 'none', 2500); }
+
+// ------------------------------------------------------------------ controls
+function decimals(step) { return (String(step).split('.')[1] || '').length; }
+function buildControls() {
+  const ctl = document.getElementById('controls'); ctl.innerHTML = '';
+  for (const u of spec) {
+    if (u.sec) { const h = document.createElement('h2'); h.textContent = u.sec; ctl.appendChild(h); continue; }
+    const tag = resetKeys.has(u.key) ? '<span class="tag">↻ on reset</span>' : '';
+    if (u.type === 'select') {
+      const row = document.createElement('div'); row.className = 'row sel';
+      const lab = document.createElement('span'); lab.textContent = u.label;
+      const s = document.createElement('select');
+      for (const [v, t] of u.options) { const o = document.createElement('option'); o.value = v; o.textContent = t; s.appendChild(o); }
+      s.value = P[u.key]; s.onchange = () => { setParam(u.key, s.value); s.blur(); };
+      row.append(lab, s); ctl.appendChild(row); inputs[u.key] = { set: v => s.value = v }; continue;
+    }
+    if (u.type === 'bool') {
+      const lab = document.createElement('label'); lab.className = 'chk';
+      const c = document.createElement('input'); c.type = 'checkbox'; c.checked = !!P[u.key];
+      c.onchange = () => { setParam(u.key, c.checked); c.blur(); };
+      lab.append(c, document.createTextNode(u.label)); lab.insertAdjacentHTML('beforeend', tag); ctl.appendChild(lab);
+      inputs[u.key] = { set: v => c.checked = !!v }; continue;
+    }
+    const row = document.createElement('div'); row.className = 'row';
+    const lab = document.createElement('span'); lab.innerHTML = u.label + tag;
+    const r = document.createElement('input'); r.type = 'range'; r.min = u.min; r.max = u.max; r.step = u.step; r.value = P[u.key];
+    const val = document.createElement('span'); val.className = 'val';
+    const dec = decimals(u.step), show = v => val.textContent = Number(v).toFixed(dec);
+    r.oninput = () => { show(r.value); setParam(u.key, Number(r.value)); };
+    r.ondblclick = () => { r.value = u.default; show(u.default); setParam(u.key, u.default); };
+    show(r.value); row.append(lab, r, val); ctl.appendChild(row);
+    inputs[u.key] = { set: v => { r.value = v; show(v); } };
+  }
+  const hint = document.createElement('div'); hint.className = 'help';
+  hint.textContent = 'Double-click a slider to restore its default. "↻ on reset" values rebuild the physics model at the next round reset.';
+  ctl.appendChild(hint);
+}
+let paramTimers = {};
+function setParam(key, value) {
+  P[key] = value;
+  clearTimeout(paramTimers[key]);
+  paramTimers[key] = setTimeout(() => post('/param', { key, value }).then(r => {
+    if (!r.ok) { toast(r.error || 'rejected'); return; }
+    for (const [k, v] of Object.entries(r.changed || {})) { P[k] = v; inputs[k] && inputs[k].set(v); }
+    if (['hType', 'oType', 'arena'].includes(key)) { toast('Rebuilding the model…'); post('/action', { action: 'reset' }); trailH.length = trailO.length = 0; }
+    else if (r.needsReset) toast('Applies at the next round reset (Enter)');
+  }), 40);
+}
+async function loadSpec() {
+  const r = await fetch('/spec').then(r => r.json());
+  spec = r.spec; P = r.values; resetKeys = new Set(r.resetKeys); buildControls();
+}
+
+// ------------------------------------------------------------------ buttons & keys
+document.getElementById('bReset').onclick = e => { post('/action', { action: 'reset' }); trailH.length = trailO.length = 0; e.target.blur(); };
+document.getElementById('bStats').onclick = e => { post('/action', { action: 'resetStats' }); trailH.length = trailO.length = 0; e.target.blur(); };
+document.getElementById('bPause').onclick = e => { post('/action', { action: 'pause' }); e.target.blur(); };
+document.getElementById('bCal').onclick = e => { post('/action', { action: 'recalibrate' }).then(() => toast('Recalibrated from physics')); e.target.blur(); };
+document.getElementById('bSave').onclick = async e => {
+  const cfg = await fetch('/config').then(r => r.json());
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(cfg, null, 1)], { type: 'application/json' }));
+  a.download = 'huey_sim_settings.json'; a.click(); e.target.blur();
+};
+document.getElementById('bLoad').onclick = e => { document.getElementById('fileIn').click(); e.target.blur(); };
+document.getElementById('fileIn').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const r = await post('/config', JSON.parse(await f.text()));
+    toast(r.ok ? `Loaded ${f.name}` : `Loaded with problems: ${r.errors.join('; ')}`);
+    await loadSpec();
+  } catch (err) { toast('Could not read that file: ' + err.message); }
+  e.target.value = '';
+};
+const keys = new Set();
+const GAME_KEYS = new Set(['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'w', 'a', 's', 'd', ' ', 'enter', 'shift', 'q', 'e', ',', '.', 'v']);
+const keyName = e => e.key === 'Shift' ? e.code.toLowerCase() : e.key.toLowerCase();   // shiftleft / shiftright
+function sendKeys() { post('/keys', { keys: [...keys] }); }
+function nudgeWpn(key, d) {
+  const v = Math.round(Math.min(1, Math.max(0, P[key] + d)) * 20) / 20; inputs[key] && inputs[key].set(v); setParam(key, v); toast(`${key === 'hWpn' ? 'Our' : 'Opponent'} weapon ${(v * 100).toFixed(0)}%`);
+}
+window.addEventListener('keydown', e => {
+  const k = keyName(e); if (!GAME_KEYS.has(k) && !k.startsWith('shift')) return;
+  if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+  e.preventDefault();
+  if (k === ' ') { if (!e.repeat) post('/action', { action: 'pause' }); return; }
+  if (k === 'enter') { post('/action', { action: 'reset' }); trailH.length = trailO.length = 0; return; }
+  if (k === 'v') { if (!e.repeat) setView(view === '3d' ? '2d' : '3d'); return; }
+  if (k === 'q' || k === 'e') { nudgeWpn(P.mode === 'manual' ? 'hWpn' : 'oWpn', k === 'e' ? 0.1 : -0.1); return; }
+  if (k === ',' || k === '.') { nudgeWpn('oWpn', k === '.' ? 0.1 : -0.1); return; }
+  if (!keys.has(k)) { keys.add(k); sendKeys(); }
+}, true);
+window.addEventListener('keyup', e => {
+  const k = keyName(e);
+  let ch = keys.delete(k);
+  if (e.key === 'Shift') for (const x of ['shiftleft', 'shiftright']) ch = keys.delete(x) || ch;   // a release can report either side
+  if (ch) sendKeys();
+}, true);
+window.addEventListener('blur', () => { keys.clear(); sendKeys(); });
+
+// ------------------------------------------------------------------ drawing
+function rrect(x, y, w, h, r) { ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h); }
+function drawRobot(b, g, body, weapon, isUs) {
+  // g: top-down outline in metres, body frame (+x forward, +y left); b: camera centre in px, th CCW
+  const k = S.geom.px, [fx0, fx1, hw] = g.foot;
+  ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(-b.th); ctx.translate(-g.camOff * k, 0); ctx.scale(1, -1);   // y left = up on screen
+  const W = g.weapon;
+  if (isUs && W) { ctx.fillStyle = 'rgba(255,80,80,0.08)'; ctx.beginPath(); ctx.moveTo(W.x * k, 0); ctx.arc(W.x * k, 0, 0.25 * k * (S.arenaFt / 8), -30 * DEG, 30 * DEG); ctx.closePath(); ctx.fill(); }
+  ctx.fillStyle = '#121418';
+  for (const [x, y, r, whw] of g.wheels) ctx.fillRect((x - r) * k, (y - whw) * k, 2 * r * k, 2 * whw * k);
+  ctx.fillStyle = body; ctx.strokeStyle = '#000a'; ctx.lineWidth = 1.5;
+  const back = fx0 * k, front = fx1 * k, side = hw * k;
+  const ol = g.outline;
+  if (ol && (ol.body.length || ol.wedge.length)) {     // outline from the collision hulls
+    const poly = (pts, fill) => { ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x * k, y * k) : ctx.moveTo(x * k, y * k)); ctx.closePath(); ctx.fillStyle = fill; ctx.fill(); };
+    for (const p of ol.body) poly(p, body);
+    for (const p of ol.wedge) poly(p, isUs ? '#8a8f9c' : '#7fb0f0');
+    ctx.strokeStyle = '#0006'; ctx.lineWidth = 1;
+    for (const p of [...ol.body, ...ol.wedge]) { ctx.beginPath(); p.forEach(([x, y], i) => i ? ctx.lineTo(x * k, y * k) : ctx.moveTo(x * k, y * k)); ctx.closePath(); ctx.stroke(); }
+  } else if (g.wedge) {                     // body box + tapered plow to the front edge
+    const bodyFront = (W ? W.x - W.r * 0.3 : fx1 - 0.25 * (fx1 - fx0)) * k, bodySide = side * 0.8;
+    rrect(back, -bodySide, bodyFront - back, 2 * bodySide, 4); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(bodyFront, -side); ctx.lineTo(front, -side * 0.72); ctx.lineTo(front, side * 0.72); ctx.lineTo(bodyFront, side); ctx.closePath(); ctx.fill(); ctx.stroke();
+  } else { rrect(back, -side, front - back, 2 * side, 5); ctx.fill(); ctx.stroke(); }
+  if (W) {
+    ctx.fillStyle = '#0008'; ctx.fillRect((W.x - W.r) * k, -W.hw * 1.15 * k, 2 * W.r * k, 2 * W.hw * 1.15 * k);
+    ctx.fillStyle = weapon; ctx.globalAlpha = b.rpm > 500 ? 0.6 : 1;
+    ctx.fillRect((W.x - W.r) * k, -W.hw * k, 2 * W.r * k, 2 * W.hw * k); ctx.globalAlpha = 1;
+  } else {                            // direction arrow for weaponless robots
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(front - 3, 0); ctx.lineTo(front - 17, -9); ctx.lineTo(front - 17, 9); ctx.closePath(); ctx.fill();
+  }
+  ctx.restore();
+}
+function drawTrail(tr, col) {
+  if (tr.length < 2) return;
+  ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(tr[0][0], tr[0][1]);
+  for (const p of tr) ctx.lineTo(p[0], p[1]); ctx.stroke();
+}
+const floorImg = new Image(); let floorSrc = '';
+function draw() {
+  ctx.fillStyle = '#22252d'; ctx.fillRect(0, 0, ARENA, ARENA);
+  if (S && S.floor && floorSrc !== S.floor) { floorSrc = S.floor; floorImg.src = S.floor; }
+  if (floorImg.complete && floorImg.naturalWidth) ctx.drawImage(floorImg, 0, 0, ARENA, ARENA);
+  if (P.grid) {
+    ctx.strokeStyle = 'rgba(255,255,255,0.08)'; ctx.lineWidth = 1;
+    const n = S ? S.arenaFt : 8;
+    for (let i = 1; i < n; i++) { const p = i * PXFT; ctx.beginPath(); ctx.moveTo(p, 0); ctx.lineTo(p, ARENA); ctx.moveTo(0, p); ctx.lineTo(ARENA, p); ctx.stroke(); }
+  }
+  ctx.strokeStyle = '#5a606c'; ctx.lineWidth = 4; ctx.strokeRect(2, 2, ARENA - 4, ARENA - 4);
+  if (!S) return;
+  ctx.fillStyle = '#ffffff88'; ctx.font = '11px system-ui';
+  ctx.fillText(`${S.arenaFt}' x ${S.arenaFt}' cage · ${S.geom.H.name} vs ${S.geom.O.name}${S.pvp ? ' · PVP' : ''}`, 12, 20);
+  if (P.trails) { drawTrail(trailH, 'rgba(255,110,110,0.35)'); drawTrail(trailO, 'rgba(110,180,255,0.35)'); }
+  const b = S.bots, d = S.dbg || {};
+  if (b && b.huey && b.enemy) {
+    ctx.setLineDash([6, 6]); ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(b.huey.center[0], b.huey.center[1]); ctx.lineTo(b.enemy.center[0], b.enemy.center[1]); ctx.stroke(); ctx.setLineDash([]);
+  }
+  if (P.ghost && b) {
+    ctx.lineWidth = 1.5;
+    if (b.huey) {
+      ctx.strokeStyle = 'rgba(255,120,120,0.7)'; ctx.beginPath(); ctx.arc(b.huey.center[0], b.huey.center[1], 0.3 * PXFT, 0, 2 * Math.PI); ctx.stroke();
+      const o = b.huey.orientation * DEG; ctx.beginPath(); ctx.moveTo(b.huey.center[0], b.huey.center[1]);
+      ctx.lineTo(b.huey.center[0] + Math.cos(o) * 40, b.huey.center[1] - Math.sin(o) * 40); ctx.stroke();
+    }
+    if (b.enemy) { ctx.strokeStyle = 'rgba(120,180,255,0.7)'; ctx.beginPath(); ctx.arc(b.enemy.center[0], b.enemy.center[1], 0.3 * PXFT, 0, 2 * Math.PI); ctx.stroke(); }
+  }
+  if (S.mode !== 'legacy' && S.mode !== 'manual' && d.ePred) {
+    ctx.fillStyle = '#ffd479';
+    for (const p of [d.ePred, d.hPred]) { ctx.beginPath(); ctx.arc(p[0], p[1], 4, 0, 2 * Math.PI); ctx.fill(); }
+  }
+  if (S.mode === 'intercept' && d.icpt) {
+    const [x, y] = d.icpt; ctx.strokeStyle = '#ffd479'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x - 7, y - 7); ctx.lineTo(x + 7, y + 7); ctx.moveTo(x + 7, y - 7); ctx.lineTo(x - 7, y + 7); ctx.stroke();
+  }
+  drawRobot(S.O, S.geom.O, '#3d7fd9', '#ffc94d', false); drawRobot(S.H, S.geom.H, '#5a5f6b', '#ff4d4d', true);
+  for (const f of S.events || []) {
+    const a = (S.t - f.t) / 0.6; if (a < 0 || a > 1) continue;
+    const col = f.who === 'them' ? `rgba(255,110,110,${1 - a})` : `rgba(255,212,121,${1 - a})`;
+    ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(f.x, f.y, 10 + 50 * a, 0, 2 * Math.PI); ctx.stroke();
+    ctx.fillStyle = col; ctx.font = 'bold 14px system-ui';
+    const txt = f.label ? `${f.label} ${f.pts > 0 ? '+' : ''}${f.pts}` : (f.who === 'them' ? 'TAKEN' : `${f.wow ? 'WEAPON CLASH' : 'HIT'} ${f.v.toFixed(1)} ft/s`);
+    ctx.fillText(txt, f.x + 14, f.y - 14 - 20 * a);
+  }
+  if (S.paused) { ctx.fillStyle = '#000a'; ctx.fillRect(0, 0, ARENA, ARENA); ctx.fillStyle = '#fff'; ctx.font = 'bold 28px system-ui'; ctx.fillText('PAUSED', ARENA / 2 - 60, ARENA / 2); }
+}
+
+const f = (x, dd = 1) => (x == null || !Number.isFinite(x)) ? '  —' : x.toFixed(dd).padStart(6);
+function updateHud() {
+  const d = S.dbg || {}, c = S.cmd, st = S.stats[S.mode];
+  let s = `mode  ${MODES[S.mode].padEnd(10)} round ${f(S.roundT)} s${S.pvp ? '   PVP: WASD vs arrows' : ''}\nstate ${S.state}\n`;
+  s += `err   ${f(d.err)}°   dist ${f((d.dist || 0) / PXFT, 2)} ft\n`;
+  if (S.mode === 'pn') s += `λ̇    ${f((d.losRate || 0) / DEG, 0)}°/s  Vc ${f((d.vc || 0) / PXFT)} ft/s\nω_pn ${f((d.wPN || 0) / DEG, 0)}°/s  PN wt ${f(d.pnW, 2)}  point wt ${f(d.wt, 2)}\n`;
+  if (S.mode === 'intercept') s += `t_go  ${f(d.tgo, 2)} s\n`;
+  s += `cmd   speed ${f(c.speed, 2)} turn ${f(c.turn, 2)}\n      L ${f(c.left, 2)}  R ${f(c.right, 2)}\n`;
+  s += `ours  ${f(S.H.v)} ft/s ${f(S.H.w, 0)}°/s  wpn ${f(S.H.rpm, 0)} rpm  roll ${f(S.H.roll, 1)}°${S.H.up < 0 ? '  UPSIDE DOWN' : ''}\n`;
+  s += `opp   ${f(S.O.v)} ft/s ${f(S.O.w, 0)}°/s  wpn ${f(S.O.rpm, 0)} rpm  roll ${f(S.O.roll, 1)}°${S.O.up < 0 ? '  UPSIDE DOWN' : ''}\n`;
+  s += `cal   top ${f(S.cal.speed)} ft/s  spin ${f(S.cal.spin, 0)}°/s   physics step ${S.near ? 'fine (near)' : 'normal'}\n`;
+  s += `round score events ${S.roundEvents}${S.roundOver ? ' (round over)' : ''}   points ${st.points.toFixed(2)}\n`;
+  s += `hits ${st.hits}  taken ${st.taken}  clashes ${st.wow}  we flipped ${st.flips}  they flipped ${st.oflips}`;
+  document.getElementById('hud').textContent = s;
+}
+function updateStats() {
+  let h = '<tr><th>Mode</th><th>time s</th><th>points</th><th>pts/min</th><th>rounds</th><th>1st score</th><th>hits</th><th>taken</th></tr>';
+  for (const m in MODES) {
+    const s = S.stats[m], avg = s.ttfh.length ? (s.ttfh.reduce((a, b) => a + b, 0) / s.ttfh.length).toFixed(2) : '—';
+    const fs = s.tfs.length ? (s.tfs.reduce((a, b) => a + b, 0) / s.tfs.length).toFixed(2) : '—';
+    h += `<tr class="${m === S.mode ? 'active' : ''}"><td>${MODES[m]}</td><td>${s.time.toFixed(0)}</td><td>${s.points.toFixed(2)}</td><td>${s.time > 1 ? (s.points / s.time * 60).toFixed(1) : '—'}</td><td>${s.scored_rounds}</td><td>${fs}</td><td>${s.hits}</td><td>${s.taken}</td></tr>`;
+  }
+  document.getElementById('stats').innerHTML = h;
+}
+
+// ------------------------------------------------------------------ 3D view (three.js, loaded on demand)
+let view = '2d', T = null, three = null, scene3 = null, loadingScene = false;
+function setView(v) {
+  view = v;
+  document.getElementById('c').style.display = v === '2d' ? '' : 'none';
+  document.getElementById('c3').style.display = v === '3d' ? 'block' : 'none';
+  document.getElementById('v2d').classList.toggle('on', v === '2d');
+  document.getElementById('v3d').classList.toggle('on', v === '3d');
+  if (v === '3d') init3d().catch(err => { toast('3D view failed to load: ' + err.message); setView('2d'); });
+}
+document.getElementById('v2d').onclick = e => { setView('2d'); e.target.blur(); };
+document.getElementById('v3d').onclick = e => { setView('3d'); e.target.blur(); };
+
+async function init3d() {
+  if (three) return;
+  T = await import('three');
+  const { OrbitControls } = await import('three/addons/OrbitControls.js');
+  const host = document.getElementById('c3');
+  const renderer = new T.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(window.devicePixelRatio);
+  host.appendChild(renderer.domElement);
+  renderer.domElement.style.width = '100%'; renderer.domElement.style.height = '100%'; renderer.domElement.style.borderRadius = '6px';
+  const sc = new T.Scene(); sc.background = new T.Color(0x14161b);
+  const cam = new T.PerspectiveCamera(45, 1, 0.01, 100); cam.up.set(0, 0, 1);
+  sc.add(new T.HemisphereLight(0xffffff, 0x404048, 1.6));
+  const sun = new T.DirectionalLight(0xffffff, 1.4); sun.position.set(1.5, -2, 4); sc.add(sun);
+  const controls = new OrbitControls(cam, renderer.domElement); controls.enableDamping = true;
+  three = { renderer, sc, cam, controls, host, root: null, objs: [], floor: null, version: -1, half: 0 };
+  const resize = () => { const w = host.clientWidth, h = host.clientHeight; if (w && h) { renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); } };
+  new ResizeObserver(resize).observe(host); resize();
+  const loop = () => { requestAnimationFrame(loop); if (view !== '3d') return; controls.update(); renderer.render(sc, cam); };
+  loop();
+}
+
+async function loadScene() {
+  if (loadingScene || !three) return; loadingScene = true;
+  try {
+    const sd = await fetch('/scene').then(r => r.json());
+    const t = three;
+    if (t.root) t.sc.remove(t.root);
+    t.root = new T.Group(); t.objs = [];
+    if (t.half !== sd.half) {                 // new arena size: frame the camera on it
+      t.cam.position.set(0, -2.5 * sd.half, 2.3 * sd.half); t.controls.target.set(0, 0, 0); t.half = sd.half;
+    }
+    const tex = await new T.TextureLoader().loadAsync(sd.floor); tex.colorSpace = T.SRGBColorSpace; tex.anisotropy = 8;
+    const floor = new T.Mesh(new T.PlaneGeometry(2 * sd.half, 2 * sd.half), new T.MeshLambertMaterial({ map: tex }));
+    t.root.add(floor);
+    const meshCache = {};
+    for (const g of sd.geoms) {
+      let geo;
+      if (g.type === 7) {
+        if (!meshCache[g.mesh]) {
+          const buf = await fetch('/mesh/' + g.mesh).then(r => r.arrayBuffer());
+          const [nv, nf] = new Uint32Array(buf, 0, 2);
+          const bg = new T.BufferGeometry();
+          bg.setAttribute('position', new T.BufferAttribute(new Float32Array(buf, 8, nv * 3), 3));
+          bg.setIndex(new T.BufferAttribute(new Uint32Array(buf, 8 + nv * 12, nf * 3), 1));
+          const flat = bg.toNonIndexed(); flat.computeVertexNormals();
+          meshCache[g.mesh] = flat;
+        }
+        geo = meshCache[g.mesh];
+      } else if (g.type === 6) geo = new T.BoxGeometry(2 * g.size[0], 2 * g.size[1], 2 * g.size[2]);
+      else if (g.type === 5) geo = new T.CylinderGeometry(g.size[0], g.size[0], 2 * g.size[1], 32).rotateX(Math.PI / 2);
+      else if (g.type === 3) geo = new T.CapsuleGeometry(g.size[0], 2 * g.size[1], 6, 16).rotateX(Math.PI / 2);
+      else if (g.type === 2) geo = new T.SphereGeometry(g.size[0], 24, 16);
+      else continue;
+      const [r, gg, b, a] = g.rgba;
+      const mat = new T.MeshStandardMaterial({ color: new T.Color(r, gg, b), roughness: 0.65, metalness: 0.1, transparent: a < 1, opacity: a, depthWrite: a >= 1 });
+      const o = new T.Mesh(geo, mat); o.matrixAutoUpdate = false;
+      t.root.add(o); t.objs.push(o);
+    }
+    t.sc.add(t.root);
+    t.version = sd.version;
+  } finally { loadingScene = false; }
+}
+
+function update3d(st) {
+  if (!three) return;
+  if (three.version !== st.modelVersion) { loadScene(); return; }
+  const p = st.poses; if (!p) { loadScene(); return; }
+  const objs = three.objs;
+  if (p.length !== objs.length * 12) return;
+  for (let i = 0; i < objs.length; i++) {
+    const q = i * 12;
+    objs[i].matrix.set(p[q + 3], p[q + 4], p[q + 5], p[q], p[q + 6], p[q + 7], p[q + 8], p[q + 1], p[q + 9], p[q + 10], p[q + 11], p[q + 2], 0, 0, 0, 1);
+    objs[i].matrixWorldNeedsUpdate = true;
+  }
+}
+
+// ------------------------------------------------------------------ main loop
+let inflight = false, lastStats = 0, lastRoundStart = null;
+async function poll() {
+  if (inflight) return; inflight = true;
+  try {
+    S = await fetch(view === '3d' ? '/state?poses=1' : '/state').then(r => r.json());
+    PXFT = ARENA / S.arenaFt;
+    if (view === '3d') update3d(S);
+    document.getElementById('conn').style.display = 'none';
+    const rs = S.t - S.roundT;
+    if (lastRoundStart !== null && Math.abs(rs - lastRoundStart) > 1e-6) { trailH.length = trailO.length = 0; }
+    lastRoundStart = rs;
+    trailH.push([S.H.x, S.H.y]); trailO.push([S.O.x, S.O.y]);
+    if (trailH.length > 150) trailH.shift(); if (trailO.length > 150) trailO.shift();
+    if (P.autoCal) for (const k of ['calSpeed', 'calSpin']) { const v = k === 'calSpeed' ? S.cal.speed : S.cal.spin; if (P[k] !== v) { P[k] = v; inputs[k] && inputs[k].set(v); } }
+    updateHud();
+    if (performance.now() - lastStats > 250) { updateStats(); lastStats = performance.now(); }
+  } catch (e) { document.getElementById('conn').style.display = 'block'; }
+  inflight = false;
+}
+function frame() { poll(); draw(); requestAnimationFrame(frame); }
+loadSpec().then(() => requestAnimationFrame(frame)).catch(() => { document.getElementById('conn').style.display = 'block'; });
+</script>
+</body>
+</html>

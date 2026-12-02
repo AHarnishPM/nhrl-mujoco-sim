@@ -1,0 +1,113 @@
+{
+ "id": "box3",
+ "name": "Box pusher, 3 lb (no weapon)",
+ "class": "3lb",
+ "mesh_dir": null,
+ "visual_mesh": null,
+ "collision": {
+  "body_hulls": [],
+  "wedge_hulls": [],
+  "body_boxes": [
+   {
+    "size": [
+     0.1,
+     0.095,
+     0.025
+    ],
+    "pos": [
+     0,
+     0,
+     0.034
+    ],
+    "visible": true
+   }
+  ]
+ },
+ "footprint": {
+  "x": [
+   -0.1,
+   0.1
+  ],
+  "half_width": 0.095
+ },
+ "mass_lb": 3.0,
+ "chassis_com_cad": [
+  0,
+  0,
+  0.034
+ ],
+ "chassis_inertia_box": [
+  0.2,
+  0.19,
+  0.05
+ ],
+ "extra_masses": [],
+ "wheels": [
+  {
+   "name": "fl",
+   "side": "l",
+   "driven": true,
+   "pos": [
+    0.06,
+    0.075,
+    0.022
+   ],
+   "radius": 0.022,
+   "half_width": 0.008,
+   "mass": 0.03
+  },
+  {
+   "name": "fr",
+   "side": "r",
+   "driven": true,
+   "pos": [
+    0.06,
+    -0.075,
+    0.022
+   ],
+   "radius": 0.022,
+   "half_width": 0.008,
+   "mass": 0.03
+  },
+  {
+   "name": "rl",
+   "side": "l",
+   "driven": false,
+   "pos": [
+    -0.06,
+    0.075,
+    0.022
+   ],
+   "radius": 0.022,
+   "half_width": 0.008,
+   "mass": 0.03
+  },
+  {
+   "name": "rr",
+   "side": "r",
+   "driven": false,
+   "pos": [
+    -0.06,
+    -0.075,
+    0.022
+   ],
+   "radius": 0.022,
+   "half_width": 0.008,
+   "mass": 0.03
+  }
+ ],
+ "coupling": "chain: rear locked to front",
+ "drive": {
+  "kv": 2100,
+  "gear": 27,
+  "R": 0.22,
+  "eff": 0.85,
+  "ilim": 8,
+  "battV": 19.5,
+  "tireMu": 0.8,
+  "notes": "same drive as Bink"
+ },
+ "weapon": {
+  "type": "none"
+ }
+}

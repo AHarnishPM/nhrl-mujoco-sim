@@ -1,0 +1,209 @@
+{
+ "name": "Bink (Peter Bar Kit)",
+ "class": "3lb",
+ "mesh_dir": "../../meshes/bink",
+ "visual_mesh": "bink_body.stl",
+ "collision": {
+  "body_hulls": [
+   "col_side0",
+   "col_side20",
+   "col_rail0",
+   "col_rail1",
+   "col_butt0",
+   "col_wplate0"
+  ],
+  "wedge_hulls": [
+   "col_plow0",
+   "col_farmor_a0",
+   "col_farmor_a1",
+   "col_farmor_b0",
+   "col_farmor_b1"
+  ],
+  "body_boxes": [
+   {
+    "size": [
+     0.0675,
+     0.083,
+     0.016
+    ],
+    "pos": [
+     -0.0065,
+     0,
+     0.0215
+    ]
+   }
+  ]
+ },
+ "footprint": {
+  "x": [
+   -0.0883,
+   0.1329
+  ],
+  "half_width": 0.1198
+ },
+ "mass_lb": 3.0,
+ "chassis_com_cad": [
+  0.028510442736441377,
+  -0.0005665937124142475,
+  0.029658788946208055
+ ],
+ "chassis_inertia_box": [
+  0.2,
+  0.19,
+  0.055
+ ],
+ "extra_masses": [
+  {
+   "name": "battery (Palm Power 5S 850)",
+   "mass": 0.14,
+   "pos": [
+    -0.04,
+    0.0,
+    0.022
+   ]
+  },
+  {
+   "name": "electronics",
+   "mass": 0.03,
+   "pos": [
+    0.0,
+    0.0,
+    0.02
+   ]
+  }
+ ],
+ "wheels": [
+  {
+   "name": "fl",
+   "side": "l",
+   "driven": true,
+   "pos": [
+    0.06888194382190704,
+    0.07270000083371997,
+    0.018899999999999997
+   ],
+   "radius": 0.018499910612448826,
+   "half_width": 0.010999999940395355,
+   "mass": 0.025,
+   "mesh": "bink_wheel_fl.stl",
+   "mesh_offset": [
+    0.0,
+    -0.0037000025622546673,
+    0.0
+   ]
+  },
+  {
+   "name": "fr",
+   "side": "r",
+   "driven": true,
+   "pos": [
+    0.06888194382190704,
+    -0.07270000083371997,
+    0.018899999999999997
+   ],
+   "radius": 0.018499910612448826,
+   "half_width": 0.010999999940395355,
+   "mass": 0.025,
+   "mesh": "bink_wheel_fr.stl",
+   "mesh_offset": [
+    0.0,
+    0.0037000025622546673,
+    0.0
+   ]
+  },
+  {
+   "name": "rl",
+   "side": "l",
+   "driven": false,
+   "pos": [
+    -0.06671568006277089,
+    0.06890000309795141,
+    0.021649999985098874
+   ],
+   "radius": 0.021599019862390587,
+   "half_width": 0.007000000216066848,
+   "mass": 0.025,
+   "mesh": "bink_wheel_rl.stl",
+   "mesh_offset": [
+    0.0,
+    -0.004650005139410496,
+    -1.0408340855860843e-17
+   ]
+  },
+  {
+   "name": "rr",
+   "side": "r",
+   "driven": false,
+   "pos": [
+    -0.06671568006277089,
+    -0.06890000309795141,
+    0.021649999985098874
+   ],
+   "radius": 0.021599019862390587,
+   "half_width": 0.007000000216066848,
+   "mass": 0.025,
+   "mesh": "bink_wheel_rr.stl",
+   "mesh_offset": [
+    0.0,
+    0.004650005139410496,
+    0.0
+   ]
+  }
+ ],
+ "coupling": "belt: rear wheel locked to front on each side",
+ "drive": {
+  "kv": 2100,
+  "gear": 27,
+  "R": 0.22,
+  "eff": 0.85,
+  "ilim": 8,
+  "battV": 19.5,
+  "tireMu": 0.8,
+  "notes": "Repeat Drive Max 2100kv 27:1, 17T 1:1 belts, AM32 dual ESC (current limited)"
+ },
+ "weapon": {
+  "type": "vertical",
+  "axle": [
+   0.08788,
+   0.0,
+   0.0474
+  ],
+  "axis": [
+   0,
+   -1,
+   0
+  ],
+  "mass": 0.275,
+  "inertia": [
+   [
+    0.0003135526469292865,
+    -1.5204052799386854e-09,
+    -1.4512619230284392e-05
+   ],
+   [
+    -1.5204052799386854e-09,
+    0.0001131064613011933,
+    1.3740835111410593e-09
+   ],
+   [
+    -1.4512619230284392e-05,
+    1.3740835111410593e-09,
+    0.0002532786833562864
+   ]
+  ],
+  "tip_r": 0.045,
+  "half_width": 0.035,
+  "hulls": [
+   "col_disk0",
+   "col_disk1"
+  ],
+  "mesh": "bink_weapon.stl",
+  "kv": 1800,
+  "R": 0.045,
+  "ilim": 45,
+  "ratio": 1.12,
+  "drag": 10,
+  "notes": "2x AR500 90 mm disks, 275 g, Repeat 2836 1800kv, 45A BLHeli_S"
+ },
+ "id": "bink"
+}
