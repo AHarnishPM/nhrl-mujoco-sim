@@ -39,7 +39,7 @@ def _slot_section(slot, title):
 
 
 SPEC: list[dict] = [
-    {"sec": "Controller"},
+    {"sec": "Arena & robots"},
     {"key": "arena", "type": "select", "label": "Arena", "default": "3lb", "apply": "reset",
      "options": [["3lb", "NHRL 3 lb cage (8' x 8')"], ["12lb", "NHRL 16' x 16' cage (12 lb / 30 lb)"]]},
     {"key": "hType", "type": "select", "label": "Our robot", "default": "bink", "apply": "reset", "options": ROBOT_OPTIONS},
@@ -50,6 +50,15 @@ SPEC: list[dict] = [
      "options": [["keyboard", "You (arrows; WASD too unless PVP)"], ["still", "Script: stationary"], ["turret", "Script: turret (faces you, holds still)"],
                  ["advance", "Script: faces you + advances"], ["juke", "Script: faces you, jukes when you close in"],
                  ["jink", "Script: random jinks"], ["evade", "Script: sidestep evader (250 ms reaction)"], ["circle", "Script: orbit arena center"]]},
+    {"sec": "Weapons"},
+    {"key": "hWpn", "type": "float", "label": "Our robot: weapon power (Q / E)", "min": 0, "max": 1, "step": 0.05, "default": 0.5},
+    {"key": "oWpn", "type": "float", "label": "Opponent: weapon power (Q / E, or , / . in PVP)", "min": 0, "max": 1, "step": 0.05, "default": 0.5},
+    {"key": "hFly", "type": "float", "label": "Our robot: anti-gyro flywheel power (Z / C; flywheel robots only)", "min": 0, "max": 1, "step": 0.05, "default": 0.75},
+    {"key": "oFly", "type": "float", "label": "Opponent: anti-gyro flywheel power (Z / C, or [ / ] in PVP)", "min": 0, "max": 1, "step": 0.05, "default": 0.75},
+    {"key": "spunUp", "type": "bool", "label": "Start rounds with weapons already at speed", "default": True},
+    {"key": "wpnFloor", "type": "bool", "label": "Weapon can strike the floor", "default": True, "apply": "reset"},
+
+    {"sec": "Logic options & PID gains (current / intercept)"},
     {"key": "pnProfiles", "type": "bool", "label": "Load the PN profile for our robot + arena when either changes", "default": True},
     {"key": "recovery", "type": "bool", "label": "Recovery / wall-escape logic (can_recover)", "default": True},
     {"key": "invertDrive", "type": "bool", "label": "Inverted drive: when upside down (IMU + image check), swap and negate L/R", "default": True},
@@ -74,7 +83,7 @@ SPEC: list[dict] = [
     {"key": "cutoff", "type": "float", "label": "PN only if |err| < (deg)", "min": 20, "max": 180, "step": 1, "default": 118},
     {"key": "speedExp", "type": "float", "label": "Speed ∝ cos(err)^p, p", "min": 0, "max": 3, "step": 0.1, "default": 1.1},
 
-    {"sec": "Intercept tuning (uses the Controller PID gains)"},
+    {"sec": "Intercept tuning (uses the PID gains above)"},
     {"key": "icptK", "type": "float", "label": "Assumed own speed (× calibrated top speed)", "min": 0.3, "max": 1.5, "step": 0.05, "default": 1.0},
     {"key": "icptMaxT", "type": "float", "label": "Max lookahead (s)", "min": 0.1, "max": 2, "step": 0.05, "default": 0.8},
     {"key": "icptContact", "type": "bool", "label": "Solve for contact distance (not centers)", "default": True},
@@ -95,13 +104,6 @@ SPEC: list[dict] = [
     {"key": "sTE", "type": "float", "label": "Their weapon → our wedge", "min": -2, "max": 2, "step": 0.05, "default": -0.5},
     {"key": "roundEvents", "type": "float", "label": "Scoring events per round (N)", "min": 1, "max": 5, "step": 1, "default": 2},
 
-    {"sec": "Weapons"},
-    {"key": "hWpn", "type": "float", "label": "Our robot: weapon power (Q / E)", "min": 0, "max": 1, "step": 0.05, "default": 0.5},
-    {"key": "oWpn", "type": "float", "label": "Opponent: weapon power (Q / E, or , / . in PVP)", "min": 0, "max": 1, "step": 0.05, "default": 0.5},
-    {"key": "hFly", "type": "float", "label": "Our robot: anti-gyro flywheel power (Z / C; flywheel robots only)", "min": 0, "max": 1, "step": 0.05, "default": 0.75},
-    {"key": "oFly", "type": "float", "label": "Opponent: anti-gyro flywheel power (Z / C, or [ / ] in PVP)", "min": 0, "max": 1, "step": 0.05, "default": 0.75},
-    {"key": "spunUp", "type": "bool", "label": "Start rounds with weapons already at speed", "default": True},
-    {"key": "wpnFloor", "type": "bool", "label": "Weapon can strike the floor", "default": True, "apply": "reset"},
 
 
 ] + _slot_section("h", "Our robot physics (resets to the robot's specs when you change robot)") + \

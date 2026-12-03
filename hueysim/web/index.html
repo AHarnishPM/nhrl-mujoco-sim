@@ -15,6 +15,13 @@
   #side{width:410px;overflow-y:auto;padding:10px 14px 30px;background:#1a1d23;border-left:1px solid #2c2f36;box-sizing:border-box}
   h1{font-size:14px;margin:2px 0 6px}
   h2{font-size:12px;margin:14px 0 6px;color:#8fc4ff;border-bottom:1px solid #2f333b;padding-bottom:3px;text-transform:uppercase;letter-spacing:.04em}
+  details.sec{margin:8px 0 0;border-bottom:1px solid #2f333b}
+  details.sec>summary{font-size:12px;color:#8fc4ff;padding:5px 0;text-transform:uppercase;letter-spacing:.04em;cursor:pointer;list-style:none;user-select:none}
+  details.sec>summary::-webkit-details-marker{display:none}
+  details.sec>summary::before{content:'▸';display:inline-block;width:14px;color:#6c7686;transition:transform .12s}
+  details.sec[open]>summary::before{transform:rotate(90deg)}
+  details.sec>summary:hover{color:#b5d8ff}
+  details.sec>.body{padding:2px 0 8px}
   .row{display:grid;grid-template-columns:180px 1fr 52px;align-items:center;gap:6px;margin:3px 0}
   .row input[type=range]{width:100%}
   .row.sel{grid-template-columns:110px 1fr}
@@ -49,28 +56,32 @@
 <canvas id="c" width="700" height="700"></canvas><div id="c3"></div><div id="toast"></div><div id="conn">Lost connection to the sim server: is <code>python run.py</code> still running?</div></div>
 <div id="side">
   <h1>NHRL MuJoCo sim</h1>
-  <div class="help">Any two robots from <code>models/robots/</code> in an NHRL cage, with drive motors, belts, tires and spinning weapons with real gyro.
-  Our robot is <b>grey</b> (red weapon, starts in the pink corner); the opponent is <b style="color:#6fb3ff">blue</b> (teal corner).<br>
-  <b>Opponent driver = You:</b> arrows / WASD, Shift = half power, Q / E = lower / raise its weapon.<br>
-  <b>PVP</b> (Our logic = Manual and Opponent driver = You): our robot = WASD, Left Shift, Q / E weapon;
-  opponent = arrows, Right Shift, , / . weapon.<br>
-  Space = pause · Enter = reset round · V = 2D / 3D. A <i>hit</i> = a new contact between our weapon disks and the opponent; <i>taken</i> = their weapon on our body.
-  <i>Impact</i> = closing speed, <i>push</i> = our approach speed minus theirs (just before contact). Impact energy is not modelled accurately (no armor deformation); drive + gyro are.</div>
+
   <div>
     <button id="bReset">Reset round</button><button id="bStats">Reset stats</button><button id="bPause">Pause</button>
     <button id="bSave">Save settings</button><button id="bLoad">Load settings</button><button id="bCal">Recalibrate</button>
     <input type="file" id="fileIn" accept=".json" style="display:none">
   </div>
   <div id="hud">connecting…</div>
-  <h2>Stats (per mode)</h2>
-  <table id="stats"></table>
-  <h2>Controllers (USB RC transmitters)</h2>
+  <div id="controls"></div>
+  <details class="sec" id="secStats"><summary>Stats (per mode)</summary><div class="body">
+  <table id="stats"></table></div></details>
+  <details class="sec" id="secPads"><summary>Controllers (USB RC transmitters)</summary><div class="body">
   <div class="help">FlySky FS-i6X (its USB cable or an FS-SM100 dongle in the trainer port) or FrSky X-Lite S/Pro
   (USB-C, pick <b>USB Joystick (HID)</b> on the radio). Plug in, then <b>move a stick</b>: browsers only list a controller
   after it sends input. Presets are starting points: press <b>Learn</b> once for each control. If the controller stops
   sending, that robot stops (like a receiver failsafe).</div>
-  <div id="pads"></div>
-  <div id="controls"></div>
+  <div id="pads"></div></div></details>
+  <details class="sec" id="secHelp"><summary>Keys &amp; help</summary><div class="body">
+  <div class="help">Any two robots from <code>models/robots/</code> in an NHRL cage, with drive motors, belts, tires and spinning weapons with real gyro.
+  Our robot is <b>grey</b> (red weapon, starts in the pink corner); the opponent is <b style="color:#6fb3ff">blue</b> (teal corner).<br>
+  <b>Opponent driver = You:</b> arrows / WASD, Shift = half power, Q / E = lower / raise its weapon, Z / C = its anti-gyro flywheel.<br>
+  <b>PVP</b> (Our logic = Manual and Opponent driver = You): our robot = WASD, Left Shift, Q / E weapon;
+  opponent = arrows, Right Shift, , / . weapon.<br>
+  Space = pause · Enter = reset round · V = 2D / 3D. A <i>hit</i> = a new contact between our weapon disks and the opponent; <i>taken</i> = their weapon on our body.
+  <i>Impact</i> = closing speed, <i>push</i> = our approach speed minus theirs (just before contact). Impact energy is not modelled accurately (no armor deformation); drive + gyro are.</div>
+  <div class="help">Double-click a slider to restore its default. "↻ on reset" values rebuild the physics model at the next round reset.</div>
+  </div></details>
 </div>
 <script type="module">
 const DEG = Math.PI / 180, ARENA = 700;
@@ -87,9 +98,19 @@ function toast(msg) { const t = document.getElementById('toast'); t.textContent 
 // ------------------------------------------------------------------ controls
 function decimals(step) { return (String(step).split('.')[1] || '').length; }
 function buildControls() {
-  const ctl = document.getElementById('controls'); ctl.innerHTML = '';
+  const root = document.getElementById('controls'), side = root.parentNode, help = document.getElementById('secHelp');
+  for (const id of ['secPads', 'secStats']) side.insertBefore(document.getElementById(id), help);   // park before rebuilding
+  const wasOpen = root.children.length ? new Set([...root.querySelectorAll('details.sec[open]>summary')].map(x => x.textContent)) : null;
+  root.innerHTML = '';
+  let ctl = root, first = true;
+  const secs = [];
   for (const u of spec) {
-    if (u.sec) { const h = document.createElement('h2'); h.textContent = u.sec; ctl.appendChild(h); continue; }
+    if (u.sec) {                 // every section is a collapsible dropdown; only the first starts open
+      const d = document.createElement('details'); d.className = 'sec'; d.open = wasOpen ? wasOpen.has(u.sec) : first; first = false;
+      const sm = document.createElement('summary'); sm.textContent = u.sec;
+      const body = document.createElement('div'); body.className = 'body';
+      d.append(sm, body); root.appendChild(d); ctl = body; secs.push([u.sec, d]); continue;
+    }
     const tag = resetKeys.has(u.key) ? '<span class="tag">↻ on reset</span>' : '';
     if (u.type === 'select') {
       const row = document.createElement('div'); row.className = 'row sel';
@@ -116,9 +137,12 @@ function buildControls() {
     show(r.value); row.append(lab, r, val); ctl.appendChild(row);
     inputs[u.key] = { set: v => { r.value = v; show(v); } };
   }
-  const hint = document.createElement('div'); hint.className = 'help';
-  hint.textContent = 'Double-click a slider to restore its default. "↻ on reset" values rebuild the physics model at the next round reset.';
-  ctl.appendChild(hint);
+  // order: Arena & robots, then the RC controllers, then the rest; stats after scoring; help last
+  const after = (ref, el) => ref.after(el);
+  if (secs.length) after(secs[0][1], document.getElementById('secPads'));
+  const scoring = secs.find(([t]) => t.startsWith('Scoring'));
+  if (scoring) after(scoring[1], document.getElementById('secStats'));
+  side.appendChild(help);
 }
 let paramTimers = {};
 function setParam(key, value) {

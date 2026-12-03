@@ -578,6 +578,11 @@ one-sided drive in the CAD. Aaron was exporting it from Fusion web.
 
 ## 10. UI / server notes
 
+- **Panel layout (Aaron's order, most-used first):** buttons + HUD stay on top; every section is a
+  collapsible dropdown, closed by default except the first. Order: Arena & robots → Controllers (USB RC)
+  → Weapons → Logic options & PID → PN → Intercept → Estimation → Scoring → Stats → physics sections →
+  Contact / step / camera / Sim → Keys & help. SPEC order sets the generated ones; `buildControls()`
+  slots the static Controllers/Stats/Help blocks in and keeps open/closed state across rebuilds.
 - **Panel:** sliders are auto-generated from `/spec`. "reset"-class params (robot types, arena,
   mass, wpnFloor) rebuild the model at the next reset. Changing robot or arena auto-resets.
 - **Keys:**
