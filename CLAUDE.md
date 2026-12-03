@@ -441,6 +441,12 @@ one-sided drive in the CAD. Aaron was exporting it from Fusion web.
   their repo). The core is a turn PID on the error angle and a speed PID on distance.
   - Recovery / wall-escape sequence (`recovery` slider = their `can_recover`).
   - Mixers: their arcade mixer, plus optional turn-priority blending (`tp`).
+  - **Inverted drive** (not in the team's files; Aaron asked for it for every robot): when upside
+    down, (L, R) → (−R, −L) after the mixer (`Sim.invert_lr`, param `invertDrive`, default on). Tested:
+    flipped, throttle runs backwards but turn sense is unchanged as seen from above. The flip flag
+    comes from the true body up-vector with hysteresis (±0.3), because the real pipeline detects
+    inversion with an IMU + image check with virtually no loss. Scripted opponents also invert;
+    human keyboard/pad input is not transformed. Snapshot `inv: {h, o}`; HUD "(driving inverted)".
 - **Estimator:** least-squares velocity over `velWin` ms (needs ≥ 3 points). Both robots are
   predicted forward by `latComp` ms.
 - **PN:**

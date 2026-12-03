@@ -279,6 +279,7 @@ class Sim:
         self.hit_cd = 0.0
         self.pending_energy: list[dict] = []
         self.flipped = self.oflipped = False
+        self.inverted = {"h": False, "o": False}
         self.last_pair = {}
         self.first_contact = None
         self.round_events = 0
@@ -431,10 +432,31 @@ class Sim:
         self.pending_energy = keep
 
     # ------------------------------------------------------------------ stepping
+    INV_ON, INV_OFF = -0.3, 0.3      # body-z·world-z thresholds: hysteresis so a robot on its side doesn't chatter
+
+    def _update_inverted(self):
+        """Upside-down flags, as the team's IMU + image check reports them (treated as lossless, no delay)."""
+        for sl, bid in (("h", self.hid), ("o", self.oid)):
+            up = float(self.data.xmat[bid][8])
+            if up < self.INV_ON:
+                self.inverted[sl] = True
+            elif up > self.INV_OFF:
+                self.inverted[sl] = False
+
+    @staticmethod
+    def invert_lr(left, right):
+        """Inverted drive: upside down, a robot's throttle runs backwards while its turn sense is
+        unchanged (seen from above), so swap the sides and negate them."""
+        return -right, -left
+
     def _control_tick(self):
         self.bots = self.camera_bots()
+        self._update_inverted()
         if self.P["mode"] != "manual":
             self.cmd = self.ram.ram_ram(self.bots, self.P["recovery"], self.P["fps"], self.t)
+            if self.P["invertDrive"] and self.inverted["h"]:
+                l, r = self.invert_lr(self.cmd["left"], self.cmd["right"])
+                self.cmd = dict(self.cmd, left=l, right=r)
 
     PAD_TIMEOUT = 0.3    # s of wall time without a controller update -> that robot stops
 
@@ -492,6 +514,8 @@ class Sim:
                                                                           "shiftright" if self.pvp() else "shift")
             else:
                 self.opp_cmd = self.brain.command(P["opp"], self.t, self.H, self.O, self.sample_at, self.keys)
+                if self.inverted["o"]:       # scripted opponents stand in for competent drivers: they drive inverted too
+                    self.opp_cmd = self.invert_lr(*self.opp_cmd)
             self._apply_ctrl()
             dist = math.hypot(d.xpos[self.hid][0] - d.xpos[self.oid][0], d.xpos[self.hid][1] - d.xpos[self.oid][1])
             self.near = dist < P["nearDist"] * M.FT
@@ -532,6 +556,8 @@ class Sim:
             "O": {k: O[k] for k in ("x", "y", "th", "up", "roll")} | {"v": O["v"] / C.PXFT, "w": O["w"] / DEG, "rpm": O["wpn"] * rpm, "lift": O["z"] * 1000,
                                                                      "flyRpm": O["fly"] * rpm if M.has_flywheel(self.ospec) else None, "cancel": self.gyro_cancel("o", O)},
             "bots": self.bots, "dbg": dict(r.dbg), "state": r.state, "cmd": self.cmd, "mode": self.P["mode"],
+            "inv": {"h": self.inverted["h"] and self.P["mode"] != "manual" and bool(self.P["invertDrive"]),
+                    "o": self.inverted["o"] and self.P["opp"] != "keyboard"},
             "events": self.events, "stats": self.stats,
             "cal": {"speed": self.P["calSpeed"], "spin": self.P["calSpin"]},
             "roundEvents": self.round_events, "roundOver": self.round_over, "pvp": self.pvp(),

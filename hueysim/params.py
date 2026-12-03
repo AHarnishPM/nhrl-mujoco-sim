@@ -51,6 +51,7 @@ SPEC: list[dict] = [
                  ["advance", "Script: faces you + advances"], ["juke", "Script: faces you, jukes when you close in"],
                  ["jink", "Script: random jinks"], ["evade", "Script: sidestep evader (250 ms reaction)"], ["circle", "Script: orbit arena center"]]},
     {"key": "recovery", "type": "bool", "label": "Recovery / wall-escape logic (can_recover)", "default": True},
+    {"key": "invertDrive", "type": "bool", "label": "Inverted drive: when upside down (IMU + image check), swap and negate L/R", "default": True},
     {"key": "turnKp", "type": "float", "label": "turn_pid kp (per deg) [current, intercept]", "min": 0, "max": 0.03, "step": 0.0005, "default": 0.008},
     {"key": "turnKd", "type": "float", "label": "turn_pid kd [current, intercept]", "min": 0, "max": 0.002, "step": 0.00005, "default": 0.0005},
     {"key": "speedKp", "type": "float", "label": "speed_pid kp (per px) [current, intercept]", "min": 0.001, "max": 0.03, "step": 0.0005, "default": 0.003},

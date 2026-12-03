@@ -281,8 +281,8 @@ function updateHud() {
   if (S.mode === 'intercept') s += `t_go  ${f(d.tgo, 2)} s\n`;
   s += `cmd   speed ${f(c.speed, 2)} turn ${f(c.turn, 2)}\n      L ${f(c.left, 2)}  R ${f(c.right, 2)}\n`;
   const fly = b => b.flyRpm == null ? '' : `\n      flywheel ${f(b.flyRpm, 0)} rpm  cancels ${b.cancel == null ? '–' : f(b.cancel * 100, 0) + '%'} of the gyro`;
-  s += `ours  ${f(S.H.v)} ft/s ${f(S.H.w, 0)}°/s  wpn ${f(S.H.rpm, 0)} rpm  roll ${f(S.H.roll, 1)}°${S.H.up < 0 ? '  UPSIDE DOWN' : ''}${fly(S.H)}\n`;
-  s += `opp   ${f(S.O.v)} ft/s ${f(S.O.w, 0)}°/s  wpn ${f(S.O.rpm, 0)} rpm  roll ${f(S.O.roll, 1)}°${S.O.up < 0 ? '  UPSIDE DOWN' : ''}${fly(S.O)}\n`;
+  s += `ours  ${f(S.H.v)} ft/s ${f(S.H.w, 0)}°/s  wpn ${f(S.H.rpm, 0)} rpm  roll ${f(S.H.roll, 1)}°${S.H.up < 0 ? '  UPSIDE DOWN' : ''}${S.inv && S.inv.h ? ' (driving inverted)' : ''}${fly(S.H)}\n`;
+  s += `opp   ${f(S.O.v)} ft/s ${f(S.O.w, 0)}°/s  wpn ${f(S.O.rpm, 0)} rpm  roll ${f(S.O.roll, 1)}°${S.O.up < 0 ? '  UPSIDE DOWN' : ''}${S.inv && S.inv.o ? ' (driving inverted)' : ''}${fly(S.O)}\n`;
   s += `cal   top ${f(S.cal.speed)} ft/s  spin ${f(S.cal.spin, 0)}°/s   physics step ${S.near ? 'fine (near)' : 'normal'}\n`;
   s += `round score events ${S.roundEvents}${S.roundOver ? ' (round over)' : ''}   points ${st.points.toFixed(2)}\n`;
   s += `hits ${st.hits}  taken ${st.taken}  clashes ${st.wow}  we flipped ${st.flips}  they flipped ${st.oflips}`;

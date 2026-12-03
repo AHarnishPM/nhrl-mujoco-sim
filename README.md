@@ -34,6 +34,12 @@ The flywheel keys only matter for robots with an anti-gyro flywheel (Beater). Ea
 own **flywheel power** slider next to its weapon power (default 75%, what the team ran), and the
 HUD shows the flywheel rpm and how much of the weapon's gyro it cancels right now.
 
+**Upside down:** our autonomous modes (legacy, PN, intercept) use inverted drive when the robot
+is upside down. Seen from above, an inverted robot's throttle runs backwards while its turning
+doesn't, so the left/right outputs are swapped and negated: (L, R) → (−R, −L). The flip signal is
+taken as perfect, as with the team's IMU + image check (toggle: **Inverted drive**). Scripted
+opponents do the same. Keyboard and controller driving stay raw.
+
 Space pauses, Enter resets the round. **Save settings / Load settings** export and import
 JSON; `python run.py --config file.json` starts from one. Settings files saved before the
 robot roster existed still load: the old single set of physics keys is applied to both robots.
