@@ -75,6 +75,44 @@ def to_params(c, base):
     return p
 
 
+def search_tpe(a, space, start, prev, tried, ev_new, log_path, t0):
+    """Optuna multivariate TPE. Every logged candidate (from either sampler) is given to the study as a
+    finished trial, so restarting or switching samplers loses nothing; the starting gains go first."""
+    try:
+        import optuna
+    except ImportError:
+        raise SystemExit("--sampler tpe needs Optuna:  pip install optuna   (or use --sampler random)")
+    optuna.logging.set_verbosity(optuna.logging.WARNING)
+    dists = {k: optuna.distributions.FloatDistribution(spec[0], spec[1], log=len(spec) > 2) for k, spec in space.items()}
+
+    def clip(c):
+        return {k: min(space[k][1], max(space[k][0], float(c[k]))) for k in space if k in c}
+
+    study = optuna.create_study(direction="maximize", sampler=optuna.samplers.TPESampler(
+        multivariate=True, n_startup_trials=10, seed=a.seed))
+    for e in prev:
+        c = clip(e["c"])
+        if len(c) == len(space):
+            study.add_trial(optuna.trial.create_trial(params=c, distributions=dists, value=e["res"]["score"]))
+        tried.append((e["res"]["score"], e["c"], e["res"]))
+    if prev:
+        print(f"[{len(tried):3d}/{a.budget}] loaded {len(prev)} logged candidates, best {max(t[0] for t in tried):6.2f}", flush=True)
+    else:
+        study.enqueue_trial(start)
+    n0 = len(tried)
+    while len(tried) < a.budget:
+        trial = study.ask(dists)
+        c = dict(trial.params)
+        res = ev_new(c)
+        study.tell(trial, res["score"])
+        with open(log_path, "a") as f:
+            f.write(json.dumps({"c": c, "res": res, "sampler": "tpe"}) + "\n")
+        tried.append((res["score"], c, res))
+        eta = (time.time() - t0) / (len(tried) - n0) * (a.budget - len(tried)) / 60
+        print(f"[{len(tried):3d}/{a.budget}] score {res['score']:6.2f}  best {max(t[0] for t in tried):6.2f}  "
+              f"~{eta:.0f} min left  {json.dumps({k: round(v, 5) for k, v in c.items()})}", flush=True)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--mode", choices=list(SPACES), default="pn")
@@ -91,6 +129,9 @@ def main(argv=None):
     ap.add_argument("--profile", action="store_true", help="also write presets/pn/<robot>_<arena>.json (PN mode)")
     ap.add_argument("--fresh", action="store_true", help="ignore an earlier run's log and start over")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--sampler", choices=["tpe", "random"], default="tpe",
+                    help="tpe: Optuna's multivariate TPE (learns from every result; needs `pip install optuna`); "
+                         "random: the original random search + local refinement")
     a = ap.parse_args(argv)
 
     base = json.load(open(a.config)) if a.config else {}
@@ -144,16 +185,20 @@ def main(argv=None):
                 print(f"[{len(tried):3d}/{a.budget}] score {res['score']:6.2f}  best {max(t[0] for t in tried):6.2f}  "
                       f"~{eta:.0f} min left  {json.dumps({k: round(v, 5) for k, v in c.items()})}", flush=True)
 
-        ev(start)
-        n_random = max(1, int(a.budget * 0.5))
-        while len(tried) < n_random:
-            ev(sample(space, rng))
-        for scale in (0.15, 0.08, 0.04):
-            top = sorted(tried, key=lambda t: -t[0])[:4]
-            for _ in range(max(1, (a.budget - n_random) // 12)):
-                for _, c, _ in top:
-                    if len(tried) < a.budget:
-                        ev(perturb(c, space, rng, scale))
+        if a.sampler == "tpe":
+            search_tpe(a, space, start, prev, tried, ev_new=lambda c: evaluate(to_params(c, base), opps, seeds, a.secs, pool=pool),
+                       log_path=log_path, t0=t0)
+        else:
+            ev(start)
+            n_random = max(1, int(a.budget * 0.5))
+            while len(tried) < n_random:
+                ev(sample(space, rng))
+            for scale in (0.15, 0.08, 0.04):
+                top = sorted(tried, key=lambda t: -t[0])[:4]
+                for _ in range(max(1, (a.budget - n_random) // 12)):
+                    for _, c, _ in top:
+                        if len(tried) < a.budget:
+                            ev(perturb(c, space, rng, scale))
         # validate the top 3 and the starting point on fresh seeds (one more seed than the search)
         top = sorted(tried, key=lambda t: -t[0])[:3]
         fresh = list(range(901, 901 + a.seeds + 1))

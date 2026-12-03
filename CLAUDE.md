@@ -535,7 +535,9 @@ one-sided drive in the CAD. Aaron was exporting it from Fusion web.
   VM kills background jobs at the end of each 3-minute call, and the cloud workspace has 2 cores
   (~5× real time vs ~17× for the VM's 4 cores). Aaron asked to stop using the VM.
 - **Tuning:**
-  - Random search, then local refinement around the best four.
+  - Default sampler: Optuna multivariate TPE (`--sampler tpe`, n_startup 10, starting gains enqueued
+    first). Every logged candidate, from either sampler, is loaded as a finished trial on restart.
+    `--sampler random` = the original random search, then local refinement around the best four.
   - Common random numbers (same seeds per candidate).
   - Validate the top candidates on unseen seeds and report mean ± SE.
   - Weapons were held at a constant 50% for tuning (Aaron's choice; varying it comes later).

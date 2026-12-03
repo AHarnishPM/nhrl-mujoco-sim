@@ -8,3 +8,4 @@ fast-simplification>=0.1.7
 Pillow>=10.0
 opencv-python>=4.8
 cascadio>=0.1
+optuna            # hueysim.tune --sampler tpe (default)

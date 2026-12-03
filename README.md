@@ -301,6 +301,8 @@ Bink tuning above. Train one with:
 python -m hueysim.tune --mode pn --robot benny --arena 12lb --fixed hWpn=0.65 --budget 150 --jobs 8 --profile
 ```
 
+The search uses Optuna's multivariate TPE (`pip install optuna`), starting from the robot's current
+profile or the defaults; `--sampler random` gives the older random search + local refinement.
 In the 12 lb cage the default scenarios are Apollo, Benny and Beater × turret / advance / juke /
 evade / circle / jink. The search also tunes the PN distance settings (`rNear`, `pnOff`, `pnFull`,
 `pnMax`), since the 16 ft cage changes the scale. Every candidate is logged to
