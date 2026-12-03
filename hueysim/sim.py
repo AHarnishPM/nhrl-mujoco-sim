@@ -53,7 +53,6 @@ class Sim:
         self.stats = new_stats()
         self.keys: set[str] = set()
         self.pad: dict = {"h": None, "o": None}    # analog drive from a USB RC transmitter: (left, right, wall time)
-        self.arm_pad: dict = {"h": None, "o": None}   # RC weapon stick on an arm robot: (throttle -1..1, wall time)
         self.events: list[dict] = []
         self._built_sig = None
         self._live_sig = None
@@ -141,8 +140,6 @@ class Sim:
                 m.actuator_biasprm[a, :3] = (0.0, 0.0, -s)
                 m.actuator_forcerange[a] = (-lim, lim)
             m.dof_damping[self.h_wdof if sl == "h" else self.o_wdof] = wd
-            if self.is_arm[sl]:              # gearbox ratio slider: rotor inertia seen at the arm
-                m.dof_armature[self.h_wdof if sl == "h" else self.o_wdof] = M.arm_armature(spec, ph["WpnRatio"])
             m.dof_damping[self.fdof[sl]] = fd
             for g in self.tire_geoms[sl]:
                 m.geom_friction[g, 0] = ph["TireMu"]
@@ -167,7 +164,7 @@ class Sim:
             mujoco.mj_forward(m, d)
             d.qvel[self.h_wdof] = w_ss
             d.qvel[self.fdof["h"]] = M.flywheel_steady_omega(M.slot_phys(self.P, "h"), self.hspec, self.P["hFly"])
-            d.ctrl[self.act["h_weapon"]] = self.arm_hold_u("h", d) if self.is_arm["h"] else M.weapon_u(self.hspec, self.P["hWpn"])
+            d.ctrl[self.act["h_weapon"]] = self.arm_u("h", d) if self.is_arm["h"] else M.weapon_u(self.hspec, self.P["hWpn"])
             d.ctrl[self.act["h_flywheel"]] = M.weapon_u(self.hspec, self.P["hFly"], "flywheel") if M.has_flywheel(self.hspec) else 0.0
 
         def run(l, r, secs, skip):
@@ -176,7 +173,7 @@ class Sim:
             n = max(1, int(round(0.004 / m.opt.timestep)))
             for _ in range(int(secs / 0.004)):
                 if self.is_arm["h"]:
-                    d.ctrl[self.act["h_weapon"]] = self.arm_hold_u("h", d)
+                    d.ctrl[self.act["h_weapon"]] = self.arm_u("h", d)
                 T.step(m, d, self.tires, n)
                 if d.time >= skip:
                     R = d.xmat[self.hid].reshape(3, 3)
@@ -191,7 +188,7 @@ class Sim:
         ts, vs = [], []
         while d.qpos[self.h_qadr] < ARENA_HALF - 0.7 and d.time < 3.0:
             if self.is_arm["h"]:
-                d.ctrl[self.act["h_weapon"]] = self.arm_hold_u("h", d)
+                d.ctrl[self.act["h_weapon"]] = self.arm_u("h", d)
             T.step(m, d, self.tires, n)
             R = d.xmat[self.hid].reshape(3, 3)
             v = d.qvel[self.h_vadr:self.h_vadr + 3]
@@ -476,39 +473,15 @@ class Sim:
     def set_pad(self, slot: str, left: float, right: float):
         self.pad[slot] = (max(-1.0, min(1.0, float(left))), max(-1.0, min(1.0, float(right))), time.monotonic())
 
-    def set_pad_arm(self, slot: str, w: float):
-        """RC weapon channel on an arm robot: a centred stick, 0..1 -> arm throttle -1..1 (back..forward)."""
-        self.arm_pad[slot] = (max(-1.0, min(1.0, 2.0 * float(w) - 1.0)), time.monotonic())
-
     # ------------------------------------------------------------------ arm weapons
-    ARM_HOLD_KP = 0.5        # idle hold: throttle per rad of arm angle away from upright (capped at armHold)
-
-    def arm_hold_u(self, sl: str, d=None) -> float:
-        """Idle arm throttle: a small proportional hold that keeps the arms upright (Aaron: hold, don't flop),
-        standing in for the driver nudging the stick. Off while that robot is upside down, and while the arm is
-        round under the robot (past 180 deg): there the arms just coast."""
+    def arm_u(self, sl: str, d=None, w=None) -> float:
+        """Arm servo's position loop (Mommy Issues): full power toward the target set by the weapon slider
+        (0 = forward stop round under the robot, 1 = back stop) until within band_deg, then proportional."""
         d = d if d is not None else self.data
-        if getattr(self, "inverted", {}).get(sl):
-            return 0.0
-        q = float(d.qpos[self.wqadr[sl]])
-        if q > math.pi:          # swung round under the robot: pulling it back would lever the robot over, so coast
-            return 0.0
-        cap = self.P["armHold"]
-        return max(-cap, min(cap, -self.ARM_HOLD_KP * q))
-
-    def arm_command(self, sl: str) -> float | None:
-        """Swing throttle from the RC stick or held keys, None when idle. Keys: Q / E swing the robot you drive
-        back / forward (our robot when you drive neither); , / . always swing the opponent's arm. Throttle = that
-        robot's weapon-power slider. Manual only: the AI never swings it (Aaron)."""
-        p = self.arm_pad.get(sl)
-        if p is not None and time.monotonic() - p[1] <= self.PAD_TIMEOUT and abs(p[0]) > 0.05:
-            return p[0]
-        qe = "h" if self.P["mode"] == "manual" else ("o" if self.P["opp"] == "keyboard" else "h")
-        fwd = (sl == qe and "e" in self.keys) or (sl == "o" and "." in self.keys)
-        back = (sl == qe and "q" in self.keys) or (sl == "o" and "," in self.keys)
-        if fwd == back:
-            return None
-        return self.P[f"{sl}Wpn"] * (1.0 if fwd else -1.0)
+        spec = self.hspec if sl == "h" else self.ospec
+        w = self.P[f"{sl}Wpn"] if w is None else w
+        err = M.arm_target(spec, w) - float(d.qpos[self.wqadr[sl]])
+        return max(-1.0, min(1.0, err / math.radians(spec["weapon"]["servo"]["band_deg"])))
 
     def pad_command(self, slot: str):
         """(left, right) from a controller on this slot, (0, 0) if it went quiet, None if there is none."""
@@ -533,8 +506,7 @@ class Sim:
         d.ctrl[a["o_weapon"]] = M.weapon_u(self.ospec, self.P["oWpn"]) if M.has_weapon(self.ospec) else 0.0
         for sl in ("h", "o"):
             if self.is_arm[sl]:
-                u = self.arm_command(sl)
-                d.ctrl[a[f"{sl}_weapon"]] = self.arm_hold_u(sl) if u is None else u
+                d.ctrl[a[f"{sl}_weapon"]] = self.arm_u(sl)
         for sl, spec in (("h", self.hspec), ("o", self.ospec)):
             d.ctrl[a[f"{sl}_flywheel"]] = M.weapon_u(spec, self.P[f"{sl}Fly"], "flywheel") if M.has_flywheel(spec) else 0.0
 

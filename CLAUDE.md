@@ -195,7 +195,8 @@ INSTALL.md, README.md, requirements*.txt
   - `drive`: `kv`, `gear`, `R`, `eff`, `ilim`, `battV`, `tireMu`.
   - `weapon`:
     - `type` is `vertical`, `arm` (a swinging hinge: Mommy Issues, see section 6) or `none`. Arm-only:
-      `range` (deg), `rotor_inertia` (armature = it × ratio²), `eff` (gearbox), `sign_y` (2D drawing).
+      `range` (deg, the servo hard stops), `control: "servo"`, `servo` {`stall_torque` N·m,
+      `speed_s_per_60`, `band_deg`, `armature`, `damping`}, `sign_y` (2D drawing).
     - `axle` and `axis` are in the body frame. `[0,-1,0]` means the front of the blade goes up.
     - Mass properties: `mass`, `inertia` (3×3 about the axle), `tip_r`, `half_width`.
     - Geometry: `hulls` (in the weapon body frame, origin at the axle) and `mesh`.
@@ -443,14 +444,18 @@ INSTALL.md, README.md, requirements*.txt
   (+x = left), y up, z forward (the face plate is at +z). Body origin on the floor under the drive axle.
 - **Aaron's decisions:**
   - Model it at the BOM's **4.40 lb**, as designed. The ¼" 6061 box is 1117 g by CAD volume.
-  - Arm drive is a **25:1 gearbox**. The CAD puts the 2826 25 mm off the axle with nothing between.
-  - Arm control is **throttle with hold-upright**.
-  - The arm is **manual only**: the AI never swings it.
+  - The arm is a **position servo** (Aaron changed it from throttle control: "I like servo style control
+    better", accuracy to the BOM/CAD not needed). Weapon slider 0 = all the way down, 1 = all the way up;
+    hard stops where the hands hit our body; strength like a servo the size of the 2826 weapon motor.
+    The arms wrap round under the robot (they don't stop at the floor).
+  - The arm is **manual only**: the AI never moves it.
 - **Guesses:**
   - Drive gearbox 23:1. The CAD draws the 2204 straight on the wheel; direct drive would be ~70 m/s.
-  - Motor R values (drive 0.14 Ω, arm 0.10 Ω, both including pack, ESC and wiring); ilim 30 A drive /
-    40 A arm (pack-limited: the 80 A car ESCs don't limit current).
-  - Tire μ 0.9, slider μ 0.25, 2826 rotor inertia 3.5e-6 kg·m², receiver 15 g, PLA domes.
+  - Drive motor R 0.14 Ω (incl. pack, ESC and wiring); ilim 30 A (pack-limited: the 80 A car ESCs don't
+    limit current).
+  - Servo: 30 kg·cm (2.94 N·m) stall, 0.10 s/60°, armature 2e-3 kg·m², 6° proportional band (`SERVO` in
+    `build_mommy.py`).
+  - Tire μ 0.9, slider μ 0.25, receiver 15 g, PLA domes.
 - **Face:** the front plate's cut-outs carry a black inlay (`face:1`); the nose is a zero-thickness
   black sliver in the CAD, drawn 0.25 mm proud to avoid z-fighting. Never decimate the shell or face.
   Paint by face normal follows the render: red fabric sides/back, black fabric top, grey front, gold
@@ -459,25 +464,24 @@ INSTALL.md, README.md, requirements*.txt
 - **Sliders:** robot.json `sliders` (sphere `pos`, `radius`) → `{p}_s_<name>` sphere geoms on the
   chassis with a normal-only floor pair. `tires.py` applies Coulomb friction (`sliderMu`) on the chassis.
 - **Arm weapon** (`weapon.type: "arm"`, `model.is_arm`):
-  - Hinge about +y (positive = swing forward). `range` [−72°, 234°] in degrees: the back stop is where
-    the signs land on the top plate (MuJoCo doesn't collide a body with its parent). The floor stops it
-    in front, and it goes round under the robot only when the robot is lifted.
-  - Armature = `rotor_inertia` × ratio². Actuator ctrlrange −1..1, gearbox `eff` 0.85. The weapon
-    geoms always meet the floor.
-  - Control in `Sim.arm_command` / `arm_hold_u`. Held E/Q (`.`/`,` for the opponent) give ±the slot's
-    weapon-power throttle. An RC weapon channel on an arm robot is a centred stick (`set_pad_arm`:
-    w → 2w − 1).
-  - Idle: a P hold (0.5 throttle/rad, capped by **armHold**, default 0.08). It is off when inverted and
-    when the arm is past 180° (round under the robot): there, pulling it back through the floor levered
-    the robot over (first version did exactly that).
+  - Hinge about +y (positive = swing forward). `range` [−71.5°, 233.8°]: the hard stops where the hands
+    hit our own body, the top plate behind and the chassis underside in front (MuJoCo doesn't collide a
+    body with its parent, so the joint limit is the stop). The floor is in the way from ~121° when level
+    (`arm_floor_contact_deg` in the derived json); past it the servo pushes the robot up.
+  - Servo = DC-gearmotor actuator at the output (`model.servo_prms`: gain = stall torque, slope =
+    stall/no-load speed, forcerange = stall). `Sim.arm_u`: u = clip((θ_target − θ)/band, −1, 1) with
+    θ_target = `model.arm_target(spec, w)` = hi + w·(lo − hi). Weapon geoms always meet the floor.
+  - The weapon slider (`hWpn`/`oWpn`) is the position: 0 → 233.8°, 1 → −71.5°, upright = 0.766
+    (`weapon.competition`, which `slot_defaults` loads when the robot is picked). Q/E nudge it 0.1 like
+    any weapon; an RC weapon lever writes it directly.
   - Snapshot `H.arm` / `O.arm` (deg); the HUD shows "arm N°"; the 2D view draws the signs reaching
     forward/back.
 - **Sim behaviour** (`characterize_robot.py mommy_issues`, which has an arm branch):
   - 45% of the weight on the sliders. Top speed 9.7 ft/s; spin 1,700°/s.
   - Wheelies to ~24° on a full-throttle launch.
-  - Full-throttle swing reaches 90° in 0.044 s at 4.3 m/s (≈3 J with the rotor). Held, it
-    pole-vaults the nose; at 100% it flips over backwards.
-  - Self-rights from inverted at 50% forward. Inverted, the wheels don't reach the floor.
+  - Servo: upright → 100% in 0.12 s, → 50% in 0.14 s, → 0% (wrapped under) in 0.42 s with ~30° nose
+    lift; peak 10.4 rad/s. A single jump 0% → 100% flips it over backwards (the arm levers out from under).
+  - Self-rights from inverted at any setting. Inverted, the wheels don't reach the floor.
 
 ### Adding a new robot (procedure that worked)
 1. **Ask for CAD:** **STEP preferred** (it keeps part names and colours; see Benny), **one file
@@ -672,8 +676,7 @@ one-sided drive in the CAD. Aaron was exporting it from Fusion web.
   - **PVP** (Our logic = Manual and Opponent driver = You): ours = WASD, Left Shift, Q/E;
     opponent = arrows, Right Shift, `,`/`.`.
   - Flywheel: Z/C adjust the robot you drive (ours in Manual, else the opponent); `[`/`]` = opponent.
-  - Arm robots: Q/E and `,`/`.` are *held* to swing (the client sends them as keys instead of nudging);
-    Q/E go to the robot you drive, or ours when you drive neither.
+  - Arm robots: the same keys nudge the servo position (E = back/up, Q = forward/down).
   - Shift keys are sent as `shiftleft` / `shiftright` (from `e.code`).
 - **RC transmitters** (FS-i6X via USB / FS-SM100, X-Lite S/Pro as an OpenTX USB joystick):
   - Read in `index.html` with the browser Gamepad API (poll every 20 ms).
@@ -740,8 +743,9 @@ one-sided drive in the CAD. Aaron was exporting it from Fusion web.
   mechEs about drive-rate caps and how speed was measured. Match video could settle it.
 - **PN profiles were tuned on the old contact physics** (before `tires.py`). Benny's AI full-sends
   (no speed cap; speedExp 0.68): an AI max-drive-throttle slider + a retune were proposed.
-- **Mommy Issues:** the drive gearing (23:1) is assumed, and the drive/arm motor R, current limits,
-  tire and slider μ are guesses (section 6). Ask the team what gearbox the drive and arm actually use,
+- **Mommy Issues:** the drive gearing (23:1) is assumed, the arm servo is invented (Aaron's choice), and
+  the drive motor R, current limit, tire and slider μ are guesses (section 6). Ask the team what gearbox
+  the drive actually uses,
   and whether it was ever built and weighed. The PN gains were tuned for Bink, not this.
 - **Box12** is a placeholder. Replace it with real 12 lb robots: Jörmungandr configs pending, and
   possibly an Apollo variant without the short forks (the team removed them at competition).

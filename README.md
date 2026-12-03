@@ -30,8 +30,8 @@ you change robot or arena, because relaunching it in the same process crashes on
 | **PVP**: Our logic = Manual and Opponent driver = You | WASD, Left Shift, Q / E weapon, Z / C flywheel | arrows, Right Shift, `,` / `.` weapon, `[` / `]` flywheel |
 | Our logic = Manual, scripted opponent | arrows / WASD, Shift, Q / E, Z / C | script |
 
-On an **arm robot** (Mommy Issues) the weapon keys are held instead of tapped: E / Q (or `.` / `,`)
-swing the arm forward / back while held (see [Mommy Issues](#mommy-issues)).
+On an **arm robot** (Mommy Issues) the weapon setting is a servo position instead of a power:
+E moves the arm back, Q moves it forward (see [Mommy Issues](#mommy-issues)).
 
 The flywheel keys only matter for robots with an anti-gyro flywheel (Beater). Each robot has its
 own **flywheel power** slider next to its weapon power (default 75%, what the team ran), and the
@@ -98,7 +98,7 @@ into that robot's own physics sliders, and the model rebuilds right away.
 | `apollo` | Apollo (Kinetic, 12 lb vertical spinner), fork config | from the CAD + BOM + Fall 2025 / Spring 2026 reports, see below |
 | `benny` | Benny R. Johm (Kinetic, 12 lb hub-motor drum), big-wedge config | from the STEP (with CAD colours) + Fall 2024 – Spring 2026 reports, see below |
 | `beater` | Beater B. Barker (Kinetic, 14.1 lb beater bar with an anti-gyro flywheel), medium-wedge config | from the STEP + BOM + Fall 2023 / Spring 2024 reports, see below |
-| `mommy_issues` | Mommy Issues (CRC "for fun" 3 lb arm bot, 4.4 lb as designed): two rear wheels, front sliders, swinging sign arms | from the STEP + base-kit BOM; drive gearing and several motor numbers guessed, see below |
+| `mommy_issues` | Mommy Issues (CRC "for fun" 3 lb arm bot, 4.4 lb as designed): two rear wheels, front sliders, servo-driven sign arms | from the STEP + base-kit BOM; drive gearing, motor numbers and the arm servo guessed, see below |
 
 Each robot is a folder with a `robot.json` (geometry, wheels, drive and weapon specs) and
 optional meshes. Name collision meshes `col_*` and list them as `body_hulls`, `wedge_hulls`
@@ -237,8 +237,8 @@ Behaviour the sim produces:
 
 A 3 lb robot the team designed for fun. It's an aluminium box with a face cut into its front plate,
 two drive wheels at the back and two printed domes that slide on the floor at the front. The weapon
-is an **arm**: a ¼" steel axle near the front carries two posts with signs on top, swung by a geared
-brushless motor. Built by `tools/robot_import/build_mommy.py` from the Fusion STEP and the team's
+is an **arm**: a ¼" steel axle near the front carries two posts with signs on top. The real robot swings
+it with a geared brushless motor; the sim drives it as a **position servo** instead (Aaron's choice). Built by `tools/robot_import/build_mommy.py` from the Fusion STEP and the team's
 "Group 2 Base Kit" BOM. The CAD is incomplete, so several numbers are guesses (marked below).
 
 | Piece | Value | Source |
@@ -246,25 +246,25 @@ brushless motor. Built by `tools/robot_import/build_mommy.py` from the Fusion ST
 | Mass | **4.40 lb** as designed (over the 3 lb class: Aaron's choice; the mass slider can change it). The ¼" 6061 box is 1117 g by CAD volume (BOM: 2.63 lb of plate). 45% of the weight on the sliders, 55% on the wheels | BOM, CAD |
 | Drive | Racerstar 2300 kv (2204) per rear wheel, BaneBots T40 cut to 2" × ½", 3S 2200 mAh at 11.5 V. **Assumed 23:1 gearbox**: the CAD draws the wheel straight on the motor bell, which would be ~70 m/s. R 0.14 Ω, ilim 30 A (pack-limited), μ 0.9: all estimates | BOM; gearing, R, μ guessed |
 | Sliders | Two 1" printed domes, modelled as spheres. Friction comes from the **Floor sliders μ** slider (0.25, estimate), using the same normal-only contact + Coulomb force as the tires | CAD |
-| Arm | 201 g (BOM bar stock + axle), COM 32 mm above the axle, I = 4.2e-4 kg·m² + 2.2e-3 reflected rotor. PropDrive 2826-1100kv through a **25:1 gearbox** (Aaron; not in the CAD), 80 A bidirectional ESC; R 0.10 Ω and ilim 40 A are estimates | BOM, CAD |
-| Arm travel | Back to −72° (the signs land on the top plate); forward to the floor (~124°), or right round under the robot to 234° when the robot is lifted | CAD |
+| Arm | 201 g (BOM bar stock + axle), COM 32 mm above the axle, I = 4.2e-4 kg·m² + 2e-3 servo gear-train armature | BOM, CAD |
+| Arm servo | A strong standard-size servo, about the size of the 2826 weapon motor: **30 kg·cm (2.94 N·m) stall, 0.10 s/60°** (10.5 rad/s). Modelled as a gearmotor (torque falls linearly with speed) under a position loop: full power until within 6° of the target, then proportional. Not from the BOM/CAD (Aaron: servo-style control preferred) | chosen |
+| Arm travel | Hard stops where the hands hit our own body: back −71.5° (signs on the top plate), forward 233.8° (round under the robot, against the chassis underside). The floor is in the way from ~121° when the robot is level, so beyond that the servo pushes the robot up | CAD |
 
-**Driving the arm** (Aaron's choices: throttle like the real ESC, held upright when idle, manual only):
-hold **E / Q** to swing the arm forward / back at the weapon-power throttle (opponent: `.` / `,`).
-When idle, a small hold throttle (**armHold**, 8%) keeps it upright. The hold switches off when
-the robot is upside down, and when the arm has swung round under the robot (past 180°), where
-pulling it back would lever the robot over. On an RC transmitter, map the weapon channel to a
-centred stick: down = back, centre = hold, up = forward. The AI never swings it.
+**Driving the arm** (manual only: the AI never moves it). The weapon slider is the servo position:
+**100% = all the way back** (−71.5°), **76.6% = upright** (where it starts), **0% = all the way down**,
+round under the robot to the chassis bottom (233.8°). Each Q / E press moves it 10% (~30°); the
+opponent uses `,` / `.` in PVP. An RC weapon lever or knob maps straight onto it, as for spinners.
 
 Behaviour the sim produces:
 
 - Top speed 9.7 ft/s, 1,700°/s spin in place. It wheelies up to ~24° nose-up on a full-throttle
   launch: the COM is high and only 35 mm ahead of the wheel axle.
-- Swing at full throttle: 90° in 0.044 s, the signs at 4.3 m/s (~3 J including the motor rotor).
-  A tap of 60–100 ms slaps the arm forward and it is back upright in about half a second.
-- Holding the swing key pushes the arm into the floor and pole-vaults the nose up. At 100% the
-  robot goes over backwards. Upside down, a 50% forward swing self-rights it. Its wheels don't
-  reach the floor when it's inverted, so the arm is the only way back.
+- Servo moves: upright → fully back in 0.12 s; upright → 50% (81° forward) in 0.14 s; upright →
+  0% (wrapped under) in 0.42 s, lifting the nose ~30°. Peak arm speed 10.4 rad/s (sign tips ~0.9 m/s).
+- Jumping straight from 0% to 100% swings the arm back out from under the robot through the floor
+  and flips it over backwards; stepping it back in smaller moves doesn't.
+- Upside down, any setting self-rights it (the arms reach the floor first). Its wheels don't reach
+  the floor when it's inverted, so the arm is the only way back.
 
 ## What's modelled (and from where)
 

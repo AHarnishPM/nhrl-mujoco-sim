@@ -23,14 +23,14 @@
   "Components Assembled / Power Switch:1": 4.54,
   "Components Assembled / Brushless ESC:1": 95.0
  },
- "arm_g": 200.94141991,
+ "arm_g": 200.94141991000004,
  "chassis_g": 1760.3580592607243,
  "total_g": 1996.4528878457243,
  "not_in_cad_g": 41.08576962366806,
- "slider_load_share": 0.4494342915464859,
+ "slider_load_share": 0.4494342887987793,
  "arm_range_deg": [
   -71.5,
   233.75
  ],
- "arm_floor_fwd_deg": 124.21610019399334
+ "arm_floor_contact_deg": 121.10000000000001
 }

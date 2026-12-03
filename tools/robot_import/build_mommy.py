@@ -62,8 +62,13 @@ EST_G = {"receiver": 15.0,            # FS-iA6B class receiver (BOM lists 0 lb)
          "bearing": 3.0}              # 60355K151 flanged 1/4" ball bearing (each, guess)
 
 DRIVE_GEAR = 23.0                     # ASSUMED: no gearbox in the CAD or BOM (direct drive would be ~70 m/s no-load)
-ARM_GEAR = 25.0                       # Aaron: ~25:1 gearbox between the 2826 and the arm axle (not in the CAD)
-ROTOR_I = 3.5e-6                      # kg m^2, 2826 outrunner bell + magnets (~20 g ring at r ~13 mm, estimate)
+# Arm: a position servo (Aaron: servo-style control instead of the BOM's 2826 + ESC), sized like the 2826 (~60 g):
+# a standard-size high-voltage servo, ~30 kg cm stall and 0.10 s / 60 deg no-load (e.g. Savox/Power HD HV class).
+SERVO = {"stall_torque": 2.94,        # N m (30 kg cm)
+         "speed_s_per_60": 0.10,      # s per 60 deg, no load
+         "band_deg": 6.0,             # full power until this close to the target, then proportional
+         "armature": 2.0e-3,          # kg m^2: servo motor rotor x gear ratio^2 seen at the output (estimate)
+         "damping": 0.002}            # N m s / rad: gear-train friction
 
 PALETTE = {"red": [0.67, 0.20, 0.17, 1], "top": [0.13, 0.13, 0.13, 1], "front": [0.62, 0.62, 0.64, 1],
            "gold": [0.72, 0.56, 0.10, 1], "black": [0.04, 0.04, 0.04, 1], "metal": [0.78, 0.79, 0.80, 1],
@@ -259,7 +264,7 @@ def main(src):
     Iw_b = F.inertia(Iw_ax)
     lever = math.hypot(*(comw[1:] - axle_yz))
     print(f"arm {Mw:.0f} g, COM {lever:.1f} mm from the axle ({(comw[1] - axle_yz[0]):+.1f} up, {(comw[2] - axle_yz[1]):+.1f} fwd), "
-          f"I about the axle {Iw_b[1, 1]:.3e} kg m^2 (+ rotor {ROTOR_I * ARM_GEAR ** 2:.2e} reflected); "
+          f"I about the axle {Iw_b[1, 1]:.3e} kg m^2 (+ servo {SERVO['armature']:.1e} reflected); "
           f"gravity torque horizontal {Mw * 1e-3 * 9.81 * lever * 1e-3:.3f} N m")
 
     # range of motion: the signs land on the top plate going back; the floor stops it going forward
@@ -272,8 +277,11 @@ def main(src):
         return bool(inside.any())
     back = next(-a for a in np.arange(0.0, 180.0, 0.25) if hits_body(-math.radians(a)))
     fwd = next(a for a in np.arange(5.0, 360.0, 0.25) if hits_body(math.radians(a)))
-    floor_fwd = math.degrees(math.pi - math.acos(min(1.0, (axle_yz[0] - y_ground) / float(np.hypot(rel[:, 0], rel[:, 1]).max()))))
-    print(f"arm travel: back stop {back:.1f} deg (signs on the top plate), floor in front at ~{floor_fwd:.0f} deg, "
+    def floor_z(theta):                                    # lowest arm point above the floor (mm), robot level
+        c, s_ = math.cos(theta), math.sin(theta)
+        return float((axle_yz[0] + rel[:, 0] * c - rel[:, 1] * s_ - y_ground).min())
+    floor_fwd = next(a for a in np.arange(0.0, 180.0, 0.1) if floor_z(math.radians(a)) <= 0.0)
+    print(f"arm travel: back stop {back:.1f} deg (signs on the top plate), hands touch the floor in front at {floor_fwd:.1f} deg, "
           f"through the bottom (robot lifted) to {fwd:.1f} deg")
 
     # ---------------------------------------------------------------- chassis inertia (CAD mm, g)
@@ -447,22 +455,24 @@ def main(src):
                    "tip_r": round(tip_r, 4), "half_width": round(float(np.abs(arm_b[:, 1]).max()), 4),
                    "sign_y": [round(float(np.abs(sign_b[:, 1]).min()), 4), round(float(np.abs(sign_b[:, 1]).max()), 4)],
                    "range": [round(back, 1), round(fwd, 1)],
+                   "control": "servo", "servo": SERVO,
                    "hulls": weapon_hulls, "visual_parts": vis["weapon"],
-                   "kv": 1100, "R": 0.10, "ilim": 40, "ratio": ARM_GEAR, "eff": 0.85, "drag": 10, "rotor_inertia": ROTOR_I,
                    "com_lever": round(lever * 1e-3, 4),
+                   "competition": round(fwd / (fwd - back), 3),     # weapon setting that holds the arms upright
                    "notes": "Arm weapon: 1/4 in steel axle through two flanged bearings, aluminium elbows + posts, signs "
-                            "on top. Swung by a PropDrive v2 2826-1100kv (Rm ~0.06 ohm, estimate; R adds pack/ESC/wiring) "
-                            f"on a bidirectional 80 A ESC through a {ARM_GEAR:.0f}:1 gearbox (Aaron; not in the CAD). "
-                            "ilim 40 A (pack-limited, estimate). The rotor's inertia x ratio^2 is joint armature. "
-                            "Control (Aaron): throttle, -100..100 %, from keys / RC stick; idle = a small hold "
-                            "throttle that keeps the arms upright. Range: back to where the signs land on the top "
-                            "plate, forward to the floor (or round under the robot when it is lifted). Arm mass "
-                            "from the BOM bar stock + axle, spread over the CAD shapes."},
+                            "on top. Driven as a position servo (Aaron prefers servo control to the BOM's 2826 + ESC): "
+                            "a standard-size HV servo about the size of the 2826, 30 kg cm stall, 0.10 s/60 deg "
+                            "(estimates). Weapon 100% = all the way back (hands on the top plate); 0% = all the way "
+                            "forward, round under the robot until the hands hit the chassis bottom (Aaron). Those are "
+                            "the hard stops. With the robot level the floor blocks the arm at ~121 deg on the way "
+                            "round, so going further levers the robot up. 'competition' is the "
+                            "weapon % that holds the arms upright (scripted opponents use it). Arm mass from the BOM "
+                            "bar stock + axle, spread over the CAD shapes."},
     }
     (OUT_SPEC / "robot.json").write_text(json.dumps(spec, indent=1))
     json.dump({"mass_g": {p["path"]: round(p["mass_g"], 2) for p in parts if p.get("mass_g", 0) > 1},
                "arm_g": Mw, "chassis_g": Mc, "total_g": total, "not_in_cad_g": extra, "slider_load_share": on_sliders,
-               "arm_range_deg": [back, fwd], "arm_floor_fwd_deg": floor_fwd},
+               "arm_range_deg": [back, fwd], "arm_floor_contact_deg": float(floor_fwd)},
               open(OUT_MESH / "mommy_derived.json", "w"), indent=1)
     print("wrote", OUT_SPEC / "robot.json")
 

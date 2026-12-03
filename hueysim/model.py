@@ -76,7 +76,10 @@ def spec_value(spec, path, default):
 
 def slot_defaults(robot_id: str, slot: str) -> dict:
     spec = ROBOTS[robot_id]
-    return {f"{slot}{k}": spec_value(spec, path, d) for k, (path, d) in SLOT_KEYS.items()}
+    out = {f"{slot}{k}": spec_value(spec, path, d) for k, (path, d) in SLOT_KEYS.items()}
+    if is_arm(spec):                  # the weapon slider is the servo position: start with the arms upright
+        out.update(competition_throttles(robot_id, slot))
+    return out
 
 
 def competition_throttles(robot_id: str, slot: str) -> dict:
@@ -98,9 +101,23 @@ def has_weapon(spec) -> bool:
 
 
 def is_arm(spec) -> bool:
-    """A swinging arm weapon (Mommy Issues): a geared brushless motor on a bidirectional ESC turns a hinge with
-    limited travel. Its control is a signed throttle (-1..1: back..forward), not a spin speed."""
+    """A swinging arm weapon (Mommy Issues): a position servo turns a hinge between hard stops. The weapon
+    slider is the servo position (0 = all the way down / forward, 1 = all the way back), not a spin speed."""
     return spec.get("weapon", {}).get("type") == "arm"
+
+
+def servo_prms(spec):
+    """Arm servo as a DC gearmotor at the output: torque = T_stall * u - (T_stall / w_noload) * w, |torque| <= T_stall,
+    u in -1..1 from the servo's position loop. Returns (gain, slope, limit, damping) like weapon_prms."""
+    S = spec["weapon"]["servo"]
+    T, w0 = S["stall_torque"], math.radians(60.0) / S["speed_s_per_60"]
+    return T, T / w0, T, S.get("damping", 0.0)
+
+
+def arm_target(spec, w):
+    """Servo target angle (rad) for weapon setting w: 0 = forward stop (round under the robot), 1 = back stop."""
+    lo, hi = spec["weapon"]["range"]
+    return math.radians(hi + min(1.0, max(0.0, w)) * (lo - hi))
 
 
 def has_flywheel(spec) -> bool:
@@ -157,8 +174,8 @@ def drive_prms(ph):
     return motor_affine(ph["BattV"], ph["DriveKv"], ph["DriveR"], ph["DriveGear"], ph["DriveEff"], ph["DriveIlim"])
 
 
-def _spinner_prms(ph, pre, eff=1.0):
-    gain, slope, lim = motor_affine(ph["BattV"], ph[pre + "Kv"], ph[pre + "R"], ph[pre + "Ratio"], eff, ph[pre + "Ilim"])
+def _spinner_prms(ph, pre):
+    gain, slope, lim = motor_affine(ph["BattV"], ph[pre + "Kv"], ph[pre + "R"], ph[pre + "Ratio"], 1.0, ph[pre + "Ilim"])
     loss = ph[pre + "Drag"] / 100.0
     return gain, slope, lim, slope * loss / max(1e-6, 1 - loss)
 
@@ -166,7 +183,9 @@ def _spinner_prms(ph, pre, eff=1.0):
 def weapon_prms(ph, spec):
     if not has_weapon(spec):
         return 0.0, 0.0, 0.0, 1e-6
-    return _spinner_prms(ph, "Wpn", spec["weapon"].get("eff", 1.0))     # eff: gearbox (arm weapons)
+    if is_arm(spec):
+        return servo_prms(spec)
+    return _spinner_prms(ph, "Wpn")
 
 
 def flywheel_prms(ph, spec):
@@ -215,9 +234,9 @@ def weapon_inertia_axial(spec) -> float:
     return _axial(spec["weapon"]) if has_weapon(spec) else 1e-9
 
 
-def arm_armature(spec, ratio) -> float:
-    """Motor rotor inertia seen at the arm through its gearbox (rotor_inertia x ratio^2), as joint armature."""
-    return spec["weapon"].get("rotor_inertia", 0.0) * ratio * ratio if is_arm(spec) else 1.5e-5
+def weapon_armature(spec) -> float:
+    """Joint armature: an arm's servo motor seen through its gears; spinners a token 1.5e-5."""
+    return spec["weapon"]["servo"].get("armature", 0.0) if is_arm(spec) else 1.5e-5
 
 
 def flywheel_inertia_axial(spec) -> float:
@@ -346,11 +365,11 @@ def _robot_xml(p, name, spec, ph, pos, yaw, rgba, wcol, P):
         wgeoms += _visual_geoms(spec, W, wcol)
         a = W["axis"]
         lim = ""
-        if is_arm(spec) and W.get("range"):        # hard stops (the arm meets its own chassis, which MuJoCo doesn't collide)
+        if is_arm(spec) and W.get("range"):        # servo hard stops: the hands hit our chassis (top plate / underside)
             lim = f' limited="true" range="{math.radians(W["range"][0]):.5f} {math.radians(W["range"][1]):.5f}"'
         weapon = f"""
       <body name="{p}_wpn" pos="{W['axle'][0]} {W['axle'][1]} {W['axle'][2]}">
-        <joint name="{p}_wpn_j" type="hinge" axis="{a[0]} {a[1]} {a[2]}" armature="{arm_armature(spec, ph['WpnRatio']):.6g}" damping="{wd:.6g}"{lim}/>
+        <joint name="{p}_wpn_j" type="hinge" axis="{a[0]} {a[1]} {a[2]}" armature="{weapon_armature(spec):.6g}" damping="{wd:.6g}"{lim}/>
         <inertial pos="0 0 0" mass="{W['mass']}" fullinertia="{wfull}"/>
         {wgeoms}
       </body>"""

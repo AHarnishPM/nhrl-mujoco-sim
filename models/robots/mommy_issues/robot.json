@@ -220,7 +220,7 @@
   "type": "arm",
   "axle": [
    0.08112,
-   0.00031,
+   0.00032,
    0.0505
   ],
   "axis": [
@@ -231,19 +231,19 @@
   "mass": 0.2009,
   "inertia": [
    [
-    0.0019492794253704844,
-    -1.490014104175526e-07,
-    7.084251779198545e-07
+    0.0019495090251085052,
+    -1.4289355406657812e-07,
+    7.053687081480102e-07
    ],
    [
-    -1.490014104175526e-07,
-    0.00042328307316993516,
-    1.2743896224521878e-06
+    -1.4289355406657812e-07,
+    0.00042345849850528895,
+    1.1386592152554437e-06
    ],
    [
-    7.084251779198545e-07,
-    1.2743896224521878e-06,
-    0.0015297552114631476
+    7.053687081480102e-07,
+    1.1386592152554437e-06,
+    0.00152980940563403
    ]
   ],
   "tip_r": 0.0898,
@@ -256,6 +256,14 @@
    -71.5,
    233.8
   ],
+  "control": "servo",
+  "servo": {
+   "stall_torque": 2.94,
+   "speed_s_per_60": 0.1,
+   "band_deg": 6.0,
+   "armature": 0.002,
+   "damping": 0.002
+  },
   "hulls": [
    "col_arm_sign_l",
    "col_arm_post_l",
@@ -284,14 +292,8 @@
     ]
    }
   ],
-  "kv": 1100,
-  "R": 0.1,
-  "ilim": 40,
-  "ratio": 25.0,
-  "eff": 0.85,
-  "drag": 10,
-  "rotor_inertia": 3.5e-06,
   "com_lever": 0.0319,
-  "notes": "Arm weapon: 1/4 in steel axle through two flanged bearings, aluminium elbows + posts, signs on top. Swung by a PropDrive v2 2826-1100kv (Rm ~0.06 ohm, estimate; R adds pack/ESC/wiring) on a bidirectional 80 A ESC through a 25:1 gearbox (Aaron; not in the CAD). ilim 40 A (pack-limited, estimate). The rotor's inertia x ratio^2 is joint armature. Control (Aaron): throttle, -100..100 %, from keys / RC stick; idle = a small hold throttle that keeps the arms upright. Range: back to where the signs land on the top plate, forward to the floor (or round under the robot when it is lifted). Arm mass from the BOM bar stock + axle, spread over the CAD shapes."
+  "competition": 0.766,
+  "notes": "Arm weapon: 1/4 in steel axle through two flanged bearings, aluminium elbows + posts, signs on top. Driven as a position servo (Aaron prefers servo control to the BOM's 2826 + ESC): a standard-size HV servo about the size of the 2826, 30 kg cm stall, 0.10 s/60 deg (estimates). Weapon 100% = all the way back (hands on the top plate); 0% = all the way forward, round under the robot until the hands hit the chassis bottom (Aaron). Those are the hard stops. With the robot level the floor blocks the arm at ~121 deg on the way round, so going further levers the robot up. 'competition' is the weapon % that holds the arms upright (scripted opponents use it). Arm mass from the BOM bar stock + axle, spread over the CAD shapes."
  }
 }
