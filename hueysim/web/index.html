@@ -503,7 +503,8 @@ function assignPad(slot, key) {
 let learn = null, calib = null;
 function startLearn(slot, ch) {
   const gp = findPad(padCfg[slot].id); if (!gp) { toast('Pick a controller for this robot first'); return; }
-  learn = { slot, ch, base: gp.axes.map((_, a) => axisVal(gp, a, 'stick')), dev: gp.axes.map(() => 0), until: performance.now() + 3000 };
+  learn = { slot, ch, base: gp.axes.map((_, a) => axisVal(gp, a, 'stick')), dev: gp.axes.map(() => 0),
+            lo: [...gp.axes], hi: [...gp.axes], until: performance.now() + 3000 };
   toast(LEARN_MSG[ch]);
 }
 function startCal(slot) {
@@ -517,12 +518,20 @@ function padTick() {
     const gp = findPad(padCfg[learn.slot].id);
     if (!gp) learn = null;
     else {
-      gp.axes.forEach((_, a) => { const d = axisVal(gp, a, 'stick') - learn.base[a]; if (Math.abs(d) > Math.abs(learn.dev[a])) learn.dev[a] = d; });
+      gp.axes.forEach((v, a) => {
+        const d = axisVal(gp, a, 'stick') - learn.base[a]; if (Math.abs(d) > Math.abs(learn.dev[a])) learn.dev[a] = d;
+        learn.lo[a] = Math.min(learn.lo[a], v); learn.hi[a] = Math.max(learn.hi[a], v);
+      });
       if (now >= learn.until) {
         let best = 0; learn.dev.forEach((d, a) => { if (Math.abs(d) > Math.abs(learn.dev[best])) best = a; });
         if (Math.abs(learn.dev[best] || 0) < 0.3) toast('Nothing moved enough: try Learn again');
         else {
           padCfg[learn.slot][learn.ch] = { axis: best, inv: learn.dev[best] < 0 };
+          if (learn.ch === 'wpn' || learn.ch === 'fly') {   // levers: the OFF..FULL sweep is also the range, so a knob
+            const n = gp.axes.length;                        // that only covers half the axis (e.g. 0..-1) still gives 0-100%
+            const c = padCfg.cal[gp.id] || (padCfg.cal[gp.id] = { ctr: Array(n).fill(0), min: Array(n).fill(-1), max: Array(n).fill(1) });
+            c.min[best] = learn.lo[best]; c.max[best] = learn.hi[best];
+          }
           savePadCfg(); toast(`${CH_NAMES[learn.ch]} = axis ${best}${learn.dev[best] < 0 ? ' (reversed)' : ''}`);
         }
         learn = null; renderPads();
