@@ -82,7 +82,7 @@ Notes:
 
 ## Robots and arenas
 
-Pick **Arena**, **Our robot** and **Opponent robot** at the top of the controller. Picking a
+Pick **Arena**, **Our robot** and **Opponent robot** in the **Arena & robots** section at the top of the panel. Picking a
 robot loads its specs (mass, battery, drive motor, gearing, ESC limit, tire μ, weapon motor)
 into that robot's own physics sliders, and the model rebuilds right away.
 
@@ -333,7 +333,10 @@ hueysim/server.py        real-time runner + HTTP API for the panel
 hueysim/web/index.html   the control panel (2D canvas + three.js 3D view)
 hueysim/web/vendor/      three.js 0.170 (MIT), served locally so it works offline
 models/robots/<id>/      one robot.json per robot
-hueysim/bench.py, tune.py
+hueysim/bench.py         headless scenario scoring (points/min), scenario sets per arena
+hueysim/tune.py          gain search (Optuna TPE), resumable, fresh-seed re-check, PN profiles
+presets/                 saved settings; presets/pn/<robot>_<arena>.json = PN profiles the panel auto-loads
+tuning_runs/             tuning logs (not in git)
 models/meshes/<robot>/   CAD-derived visual + collision meshes and derived inertias (bink, apollo, benny, beater)
 models/meshes/huey_legacy/  the old Huey meshes
 models/textures/         generated floor textures (+ your logo.png)

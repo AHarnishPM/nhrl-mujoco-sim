@@ -57,13 +57,14 @@ want MuJoCo's native window. Driving keys and robot/arena selection are covered 
 
 ## Optional: tool scripts
 
-These are only needed to import new robot CAD or regenerate floor textures:
+These are only needed to import new robot CAD, regenerate floor textures or tune gains:
 
 ```bash
 pip install -r requirements-tools.txt
 ```
 
-This adds `fast-simplification`, `Pillow` and `opencv-python`.
+This adds `fast-simplification`, `Pillow`, `opencv-python`, `cascadio` (STEP import) and `optuna`
+(the default sampler for `python -m hueysim.tune`). For tuning alone, `pip install optuna` is enough.
 
 ## Troubleshooting
 

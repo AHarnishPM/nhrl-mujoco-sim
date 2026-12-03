@@ -59,9 +59,15 @@ python run.py                            # panel at http://127.0.0.1:8765
 python run.py --config presets/bink_pn_tuned.json
 python -m hueysim.bench --scen bink:turret,box3:evade --secs 30 --seeds 2 --jobs 4
 python -m hueysim.tune --mode pn --budget 60 --jobs 4 --out tuned.json
+# per-robot PN profile (Optuna TPE; resumable; writes presets/pn/<robot>_<arena>.json):
+caffeinate -ims python -m hueysim.tune --mode pn --robot benny --arena 12lb --fixed hWpn=0.65 --budget 80 --jobs 7 --profile
+python -m hueysim.tune --mode pn --robot benny --arena 12lb --fixed hWpn=0.65 --validate-only --top 8 --val-seeds 4 --jobs 7 --profile
 python tools/dev/characterize_robot.py apollo        # wheel loads, weapon rpm, top speed, gyro turns
 ```
-Tools need `pip install -r requirements-tools.txt` (fast-simplification, Pillow, opencv).
+Tools need `pip install -r requirements-tools.txt` (fast-simplification, Pillow, opencv, cascadio, optuna).
+Tuning needs `optuna` (default sampler). Batch workers set `NHRL_HEADLESS=1` (no visual meshes: same
+physics, ~130 MB per worker instead of 550–780 MB). Aaron's Mac: MacBook Air M2, disk nearly full, so
+use `--jobs 7` (6 if the panel is open too) and keep it plugged in.
 Tested: Python 3.13, mujoco 4.1.0, numpy 2.5, scipy 1.18, trimesh 5.2.
 On macOS the native `--viewer` needs `mjpython`. The browser 3D view (V key) replaces it.
 
@@ -83,7 +89,7 @@ hueysim/
   server.py                 stdlib ThreadingHTTPServer: UI, /state, /param, /keys, /action, /config,
                             /scene, /mesh/<id>, /floor/<png>, /vendor/<js>
   bench.py                  headless scenario evaluation (points/min), sweeps
-  tune.py                   random search + refinement over gains
+  tune.py                   gain search (Optuna TPE default / random), resume from log, --validate-only, --profile
   web/index.html            control panel (2D canvas + three.js 3D view); web/vendor = three.js 0.170 (MIT)
 models/
   robots/<id>/robot.json    bink, bink_noplow, box3, box12 (placeholder), apollo, benny, beater
@@ -91,6 +97,8 @@ models/
   meshes/huey_legacy/       old Huey meshes (unused)
   textures/nhrl_floor_{3lb,12lb}.png   floors rebuilt from real footage (section 9)
 presets/                    bink_pn_tuned.json, bink_legacy_tuned.json, bink_tuning_raw.json, old_huey_model/
+presets/pn/                 PN profiles per robot + arena: bink_3lb.json, benny_12lb.json (auto-loaded by the panel)
+tuning_runs/                (gitignored) tuning logs: <mode>_<robot>_<arena>.jsonl, *_recheck.json, console output
 tools/
   robot_import/build_apollo.py     CAD STL -> Apollo model (picks parts by component id)
   robot_import/build_benny.py      CAD STEP -> Benny model (picks parts by CAD name, CAD colours): use this as the template
@@ -447,6 +455,7 @@ one-sided drive in the CAD. Aaron was exporting it from Fusion web.
     comes from the true body up-vector with hysteresis (±0.3), because the real pipeline detects
     inversion with an IMU + image check with virtually no loss. Scripted opponents also invert;
     human keyboard/pad input is not transformed. Snapshot `inv: {h, o}`; HUD "(driving inverted)".
+    Aaron: the team's weapon ESCs are **not** reversed when flipped, so the weapon keeps its direction.
 - **Estimator:** least-squares velocity over `velWin` ms (needs ≥ 3 points). Both robots are
   predicted forward by `latComp` ms.
 - **PN:**
@@ -521,10 +530,9 @@ one-sided drive in the CAD. Aaron was exporting it from Fusion web.
 - **Why partial credits:** the pre-tuning contact survey showed wedge-on-wedge was the first contact
   in 65–78% of Bink-vs-Bink rounds, and a clean weapon-on-body hit in only 5–9%. Scoring only clean
   hits would have made the tuner blind.
-- **Bench scenarios** (equal weight):
-  - `bink`: turret / advance / juke / evade
-  - `bink_noplow`: turret / juke / jink
-  - `box3`: still / evade / circle
+- **Bench scenarios** (equal weight), by arena (`bench.SCENARIO_SETS`):
+  - 3 lb: `bink` turret / advance / juke / evade; `bink_noplow` turret / juke / jink; `box3` still / evade / circle
+  - 12 lb: `apollo`, `benny`, `beater` × turret / advance / juke / evade / circle / jink (18)
 - **Scripted opponents:** keyboard, still, circle (orbit at 2.2 ft), jink, turret / advance / juke
   (0.2 s reaction), evade (0.25 s reaction), wall avoidance. A perfect evader and a wall-hugging
   circler were unrealistic and were replaced.
@@ -548,7 +556,7 @@ one-sided drive in the CAD. Aaron was exporting it from Fusion web.
     1001.. one seed at a time (mean ± SE across seeds) and with `--profile` writes the winner.
   - Common random numbers (same seeds per candidate).
   - Validate the top candidates on unseen seeds and report mean ± SE.
-  - Weapons were held at a constant 50% for tuning (Aaron's choice; varying it comes later).
+  - Weapons were held constant for tuning (Bink 50%; Benny 65%, Aaron's choice; varying it comes later).
 
 ---------------------------------------------------------------------------------------------------
 
@@ -653,10 +661,28 @@ one-sided drive in the CAD. Aaron was exporting it from Fusion web.
   from rough battery tests; tireMu is a guess; the BOM weight includes two batteries.
 - **Box12** is a placeholder. Replace it with real 12 lb robots: Jörmungandr configs pending, and
   possibly an Apollo variant without the short forks (the team removed them at competition).
-- **No tuning yet** for 12 lb robots or the 16 ft cage. Per-pixel gains change meaning there
-  (section 4).
+- **12 lb tuning:** only Benny has a profile (section 7). Apollo and Beater 12 lb profiles are not
+  trained. Per-pixel gains mean half as much in the 16 ft cage (section 4).
+- **Benny profile follow-ups:** Aaron is playtesting `benny_12lb` (#35). The re-check stopped after 5 of
+  9 candidates (3 never re-checked). Weak vs circling opponents (20–50% timeouts). With the tuned gains
+  Benny got flipped ~2× as often (68 vs 35 per 36 matches) — not penalized; a small flip penalty was
+  offered but not decided.
 - **Weapon-speed switching:** lower while navigating, raise to attack. It should be modelled
   (manual sliders exist), then gains retuned.
 - **Measure on the real robots:** pipeline latency, NHRL-floor tire μ, gyro-limited turn rate vs
   weapon power, top speeds. These are the inputs that move the optimal gains most.
 - **Impact/damage modelling** is deliberately out of scope (section 1).
+
+---------------------------------------------------------------------------------------------------
+
+## 13. Where the last session left off (Dec 3 2026, ~1 AM)
+
+- Done that session (all pushed to origin/main): Beater B. Barker import + anti-gyro flywheel; inverted
+  drive; per-robot scoring; opponents at competition settings; PN profiles + auto-load; tune.py rewrite
+  (Optuna TPE, resume, --validate-only, --profile, headless workers); Benny 12 lb profile (#35); settings
+  panel reordered into collapsible dropdowns (Arena & robots open, everything else closed).
+- Aaron is moving to Claude Code on the desktop, working in `~/git/nhrl-mujoco-sim` directly, so
+  tuning and benches can run on his Mac without copy-paste. The Cowork Linux VM is no longer used.
+- Next likely asks: feedback from playtesting Benny's profile; maybe a flip penalty or more circling
+  focus and a retune; Apollo / Beater 12 lb profiles; Jörmungandr import; Benny/Beater other configs.
+
