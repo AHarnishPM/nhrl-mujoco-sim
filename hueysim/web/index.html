@@ -240,6 +240,11 @@ function drawRobot(b, g, body, weapon, isUs) {
     ctx.fillStyle = weapon;
     for (const sg of [1, -1]) ctx.fillRect(x0, Math.min(sg * y0, sg * y1) * k, len, Math.abs(y1 - y0) * k);
     ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(front - 3, 0); ctx.lineTo(front - 17, -9); ctx.lineTo(front - 17, 9); ctx.closePath(); ctx.fill();
+  } else if (W && W.type === 'fourbar') {   // 4-bar lifter: the two hooked arms, reaching a little further forward as it rises
+    const lift = Math.min(1, Math.max(0, (b.arm || 0) / (W.travel || 80))), x1 = front - (1 - lift) * 0.024 * k;
+    ctx.fillStyle = weapon;
+    for (const sg of [1, -1]) ctx.fillRect(W.x * k, (sg * W.hw - 0.006) * k, x1 - W.x * k, 0.012 * k);
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(front - 3, 0); ctx.lineTo(front - 17, -9); ctx.lineTo(front - 17, 9); ctx.closePath(); ctx.fill();
   } else if (W) {
     ctx.fillStyle = '#0008'; ctx.fillRect((W.x - W.r) * k, -W.hw * 1.15 * k, 2 * W.r * k, 2 * W.hw * 1.15 * k);
     ctx.fillStyle = weapon; ctx.globalAlpha = b.rpm > 500 ? 0.6 : 1;

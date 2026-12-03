@@ -22,6 +22,10 @@ mj_step this applies, per tire, a regularised Coulomb force opposing the contact
     sliding keeps most of the grip. All estimates, not measurements.
 The force is applied with a one-step lag (0.1-0.2 ms) through xfrc_applied on the wheel body.
 
+Walker feet (robot.json "walker": Nardo's track-spike plates on the treads, geoms "{p}_f_<tread><i>") get the same
+treatment as a cleated tire without a wheel: cleat-model friction (teeth set in the wood while the foot is planted, then
+mostly-sliding grip) against the foot's own ground-frame velocity, applied to the tread body.
+
 Floor sliders (robot.json "sliders": Mommy Issues' front domes) are the same idea without a wheel: a sphere on
 the chassis meets the floor through a normal-only pair, and this applies F = -N * sliderMu * v / sqrt(v^2 + creep^2)
 against the contact point's sliding velocity, on the chassis body.
@@ -53,7 +57,15 @@ class Tires:
             self.wbody.append(b); self.root.append(r); self.vadr.append(int(free[r])); self.wdof.append(int(hinge[b]))
             self.cleat.append(w.get("tread", "rubber") == "cleat")
         self.tg = tg
-        self.wb_arr = np.array(self.wbody)
+        self.wb_arr = np.array(self.wbody, dtype=int)
+        # walker feet: box geoms "{p}_f_<tread><i>" on translating tread bodies
+        self.fg = [g for g, n in enumerate(names) if n[1:4] == "_f_"]
+        self.is_foot = np.zeros(m.ngeom, bool)
+        self.is_foot[self.fg] = True
+        self.fbody = {g: int(m.geom_bodyid[g]) for g in self.fg}
+        self.froot = {g: int(m.body_rootid[self.fbody[g]]) for g in self.fg}
+        self.fvadr = {g: int(free[self.froot[g]]) for g in self.fg}
+        self.fb_list = sorted(set(self.fbody.values()))
         # floor sliders: sphere geoms on the chassis ("{p}_s_<name>")
         self.sg = [g for g, n in enumerate(names) if n[1:4] == "_s_"]
         self.is_slider = np.zeros(m.ngeom, bool)
@@ -77,6 +89,19 @@ class Tires:
                 mujoco.mj_solveM(m, d, x, Je)
                 mi.append(float(Je @ x.T))
             self.minv.append(mi)
+        self.fminv = {}                     # feet: inverse effective mass at the foot face (mean of x / y)
+        for g in self.fg:
+            b, r = self.fbody[g], self.froot[g]
+            p0 = d.geom_xpos[g] - np.array([0.0, 0.0, m.geom_size[g][2]])
+            mujoco.mj_jac(m, d, jp, jr, p0, b)
+            R = d.xmat[r].reshape(3, 3)
+            mi = []
+            for e in (R[:, 0], R[:, 1]):
+                Je = (e @ jp).reshape(1, -1)
+                x = np.zeros_like(Je)
+                mujoco.mj_solveM(m, d, x, Je)
+                mi.append(float(Je @ x.T))
+            self.fminv[g] = sum(mi) / 2
         self.sminv = {}                     # sliders: inverse effective mass at the dome bottom (mean of x / y)
         for g in self.sg:
             r = self.sroot[g]
@@ -108,6 +133,8 @@ class Tires:
         n = d.ncon
         if self.sg:
             self._sliders(d, dt, n)
+        if self.fg:
+            self._feet(d, dt, n)
         if n == 0:
             xf[self.wb_arr] = 0.0
             return
@@ -190,6 +217,55 @@ class Tires:
                 out[k] = [Fx, Fy, 0.0, -dz * Fy, dz * Fx, dx * Fy - dy * Fx]
         xf[self.wb_arr] = out
 
+
+    def _feet(self, d, dt: float, n: int):
+        """Cleat-model friction for the walker feet, on their tread bodies (one patch per foot, one-step lag)."""
+        out = {b: [0.0] * 6 for b in self.fb_list}
+        if n:
+            C = d.contact
+            geom = C.geom[:n]
+            sel = np.flatnonzero((geom[:, 0] == self.floor) & self.is_foot[geom[:, 1]])
+            acc = {}
+            for i in sel.tolist():
+                N = float(d.efc_force[C.efc_address[i]])
+                if N <= 0.0:
+                    continue
+                g, p = int(geom[i, 1]), C.pos[i]
+                a = acc.get(g)
+                if a is None:
+                    acc[g] = [N, N * p[0], N * p[1], N * p[2]]
+                else:
+                    a[0] += N; a[1] += N * p[0]; a[2] += N * p[1]; a[3] += N * p[2]
+            if acc:
+                nper = {}
+                for g in acc:
+                    nper[self.froot[g]] = nper.get(self.froot[g], 0) + 1
+                res = np.zeros(6)
+                mu_pk, mu_sl = 0.5 * (self.cleat_long + self.cleat_lat), 0.5 * (self.cleat_slide_long + self.cleat_slide_lat)
+                for g, (N, px, py, pz) in acc.items():
+                    px /= N; py /= N; pz /= N
+                    b, r = self.fbody[g], self.froot[g]
+                    mujoco.mj_objectVelocity(self.m, d, mujoco.mjtObj.mjOBJ_BODY, b, res, 0)
+                    ci = d.xipos[b]
+                    dx, dy, dz = px - ci[0], py - ci[1], pz - ci[2]
+                    vx = float(res[3] + res[1] * dz - res[2] * dy)          # v + w x r, only the x/y parts are needed
+                    vy = float(res[4] + res[2] * dx - res[0] * dz)
+                    va = self.fvadr[g]
+                    vref = math.hypot(float(d.qvel[va]), float(d.qvel[va + 1]))
+                    vs2 = vx * vx + vy * vy
+                    vb = max(self.cleat_break_v, self.cleat_break_slip * vref)
+                    f = math.exp(-vs2 / (vb * vb))
+                    mu = mu_sl + (mu_pk - mu_sl) * f
+                    eps = max(self.creep, self.kslip * vref)
+                    c = N * mu / math.sqrt(vs2 + eps * eps)
+                    k = 1.0 / (1.0 + 2.0 * c * dt * self.fminv[g] * nper[r])
+                    Fx, Fy = -c * vx * k, -c * vy * k
+                    o = out[b]
+                    o[0] += Fx; o[1] += Fy
+                    o[3] += -dz * Fy; o[4] += dz * Fx; o[5] += dx * Fy - dy * Fx
+        xf = d.xfrc_applied
+        for b, o in out.items():
+            xf[b] = o
 
     def _sliders(self, d, dt: float, n: int):
         """Coulomb friction for the floor sliders, on their chassis (same lag and backward-Euler as the tires)."""

@@ -101,9 +101,19 @@ def has_weapon(spec) -> bool:
 
 
 def is_arm(spec) -> bool:
-    """A swinging arm weapon (Mommy Issues): a position servo turns a hinge between hard stops. The weapon
-    slider is the servo position (0 = all the way down / forward, 1 = all the way back), not a spin speed."""
-    return spec.get("weapon", {}).get("type") == "arm"
+    """A position-controlled weapon: a swinging arm (Mommy Issues) or a 4-bar lifter (Nardo). A motor turns a hinge
+    between hard stops, and the weapon slider is the target position (not a spin speed)."""
+    return spec.get("weapon", {}).get("type") in ("arm", "fourbar")
+
+
+def is_walker(spec) -> bool:
+    """A cam-driven walker (Nardo): treads on eccentric cams instead of wheels (robot.json "walker")."""
+    return bool(spec.get("walker"))
+
+
+def linkage(spec) -> list:
+    """Extra bodies of a multi-body weapon (Nardo's coupler and rocker)."""
+    return spec.get("weapon", {}).get("linkage", []) if has_weapon(spec) else []
 
 
 def servo_prms(spec):
@@ -116,8 +126,13 @@ def servo_prms(spec):
 
 def arm_target(spec, w):
     """Servo target angle (rad) for weapon setting w: 0 = forward stop (round under the robot), 1 = back stop."""
-    lo, hi = spec["weapon"]["range"]
-    return math.radians(hi + min(1.0, max(0.0, w)) * (lo - hi))
+    W = spec["weapon"]
+    w = min(1.0, max(0.0, w))
+    if W.get("slider_deg"):                      # explicit: joint angle at slider 0 and at slider 1
+        a, b = W["slider_deg"]
+        return math.radians(a + w * (b - a))
+    lo, hi = W["range"]
+    return math.radians(hi + w * (lo - hi))
 
 
 def has_flywheel(spec) -> bool:
@@ -290,13 +305,21 @@ def _assets(spec):
         files += _visual_files(spec["weapon"])
     if has_flywheel(spec):
         files += _visual_files(spec["flywheel"])
+    for b in linkage(spec):
+        files += [h + ".stl" for h in b.get("hulls", [])] + _visual_files(b)
+    if is_walker(spec):
+        for b in spec["walker"]["shafts"] + spec["walker"]["treads"]:
+            files += _visual_files(b)
     return {(_mesh_name(spec, f), (spec["_mesh_dir"] / f).as_posix()) for f in files}
 
 
 def _chassis_inertial(spec, ph):
     total = ph["Mass"] * LB
     wheel_m = sum(w["mass"] for w in spec["wheels"])
+    if is_walker(spec):
+        wheel_m += sum(b["mass"] for b in spec["walker"]["shafts"] + spec["walker"]["treads"])
     wpn_m = spec["weapon"]["mass"] if has_weapon(spec) else 0.001
+    wpn_m += sum(b["mass"] for b in linkage(spec))
     wpn_m += spec["flywheel"]["mass"] if has_flywheel(spec) else 0.001
     m_ch = max(0.05, total - wheel_m - wpn_m)
     extras = spec.get("extra_masses", [])
@@ -313,10 +336,83 @@ def _chassis_inertial(spec, ph):
 TEAM_RGBA = {"h": "0.95 0.25 0.25 1", "o": "0.25 0.55 1.0 1"}    # ours red, theirs blue (as in the 2D view)
 
 
+def _full(b):
+    I = b["inertia"]
+    return f"{I[0]:.6g} {I[1]:.6g} {I[2]:.6g} {I[3]:.6g} {I[4]:.6g} {I[5]:.6g}"
+
+
+def _walker_xml(p, spec, tmu):
+    """Cam-driven walker (Nardo). Per side: a driven rear shaft body (hinge about the lateral axis; the drive motor's
+    reflected inertia is its armature) and a front shaft body locked to it 1:1 (visual + inertia). Each tread is a chassis
+    child that can only translate (slide x / z), so it stays level, and a `connect` pins it to its eccentric on the rear
+    shaft: the pin then circles the shaft axis, which makes the tread's foot walk. No closed kinematic loops, and the
+    front shaft needs no constraint (the slide joints are its rails).  Returns (bodies, equalities, foot names, tread names)."""
+    Wk = spec["walker"]
+    bodies, eq, feet, trs = [], [], [], []
+    drv = {s["side"]: s["name"] for s in Wk["shafts"] if s["driven"]}
+    for s in Wk["shafts"]:
+        arm = Wk.get("shaft_armature", 2.6e-3) if s["driven"] else 1e-5
+        pos, com = s["pos"], s["com"]
+        bodies.append(f"""
+      <body name="{p}_{s['name']}" pos="{pos[0]:.5f} {pos[1]:.5f} {pos[2]:.5f}">
+        <joint name="{p}_{s['name']}_j" type="hinge" axis="0 1 0" damping="0.002" armature="{arm:.6g}"/>
+        <inertial pos="{com[0]:.5f} {com[1]:.5f} {com[2]:.5f}" mass="{s['mass']}" fullinertia="{_full(s)}"/>
+        {_visual_geoms(spec, s, "0.7 0.7 0.7 1")}
+      </body>""")
+        if not s["driven"]:     # unpowered front shaft turns with the rear one (the treads are a parallelogram)
+            eq.append(f'<joint joint1="{p}_{s["name"]}_j" joint2="{p}_{drv[s["side"]]}_j" polycoef="0 1 0 0 0" solref="0.002 1"/>')
+    for t in Wk["treads"]:
+        pin, com = t["pin"], t["com"]
+        nm = f"{p}_tr_{t['name']}"
+        fg = []
+        for i, f in enumerate(t["feet"]):
+            fg.append(f'<geom name="{p}_f_{t["name"]}{i}" type="box" size="{f["size"][0]} {f["size"][1]} {f["size"][2]}" '
+                      f'pos="{f["pos"][0]:.5f} {f["pos"][1]:.5f} {f["pos"][2]:.5f}" contype="1" conaffinity="0" group="3" rgba="0 0 0 0" '
+                      f'friction="{tmu} 0.005 0.0001"/>')
+            feet.append(f"{p}_f_{t['name']}{i}")
+        trs.append(nm)
+        bodies.append(f"""
+      <body name="{nm}" pos="{pin[0]:.5f} {pin[1]:.5f} {pin[2]:.5f}">
+        <joint name="{nm}_x" type="slide" axis="1 0 0"/>
+        <joint name="{nm}_z" type="slide" axis="0 0 1"/>
+        <inertial pos="{com[0]:.5f} {com[1]:.5f} {com[2]:.5f}" mass="{t['mass']}" fullinertia="{_full(t)}"/>
+        {''.join(fg)}
+        {_visual_geoms(spec, t, "0.9 0.9 0.9 1")}
+      </body>""")
+        eq.append(f'<connect body1="{nm}" body2="{p}_{t["shaft"]}" anchor="0 0 0" solref="0.002 1"/>')
+    return bodies, eq, feet, trs
+
+
+def _linkage_xml(p, spec, wmask):
+    """Nardo's lifter: coupler (nested in the crank) and rocker (on the chassis), closed by a `connect`."""
+    W = spec["weapon"]
+    nested, sib, eq, excl = "", "", [], []
+    for b in W["linkage"]:
+        com = b["com"]
+        geoms = "".join(f'<geom name="{p}_c_weapon_{h}" type="mesh" mesh="{_mesh_name(spec, h + ".stl")}" group="3" rgba="0 0 0 0" '
+                        f'friction="0.4 0.005 0.0001" contype="{wmask}" conaffinity="{wmask}"/>' for h in b.get("hulls", []))
+        geoms += _visual_geoms(spec, b, "0.8 0.8 0.8 1")
+        pos = b["pos"]
+        xml = f"""
+      <body name="{p}_lift_{b['name']}" pos="{pos[0]:.5f} {pos[1]:.5f} {pos[2]:.5f}">
+        <joint name="{p}_lift_{b['name']}_j" type="hinge" axis="0 1 0" damping="0.002"/>
+        <inertial pos="{com[0]:.5f} {com[1]:.5f} {com[2]:.5f}" mass="{b['mass']}" fullinertia="{_full(b)}"/>
+        {geoms}
+      </body>"""
+        if b["parent"] == "wpn":
+            nested += xml
+        else:
+            sib += xml
+    cl = W["closure"]
+    a = cl["anchor"]
+    eq.append(f'<connect body1="{p}_lift_{cl["body1"]}" body2="{p}_lift_{cl["body2"]}" anchor="{a[0]:.5f} {a[1]:.5f} {a[2]:.5f}" solref="0.002 1"/>')
+    return nested, sib, eq
+
+
 def _robot_xml(p, name, spec, ph, pos, yaw, rgba, wcol, P):
     m_ch, com, inert = _chassis_inertial(spec, ph)
     bmu, tmu = P["bodyMu"], ph["TireMu"]
-    geoms = []
+    geoms, extra_eq, excl = [], [], []
     vis = _visual_geoms(spec, spec, rgba, name=f"{p}_vis")
     if vis:
         geoms.append(vis)
@@ -366,13 +462,19 @@ def _robot_xml(p, name, spec, ph, pos, yaw, rgba, wcol, P):
         a = W["axis"]
         lim = ""
         if is_arm(spec) and W.get("range"):        # servo hard stops: the hands hit our chassis (top plate / underside)
-            lim = f' limited="true" range="{math.radians(W["range"][0]):.5f} {math.radians(W["range"][1]):.5f}"'
+            lo, hi = sorted(W["range"])
+            lim = f' limited="true" range="{math.radians(lo):.5f} {math.radians(hi):.5f}"'
+        wcom, nested, sib = W.get("com", [0, 0, 0]), "", ""
+        if W["type"] == "fourbar":
+            nested, sib, leq = _linkage_xml(p, spec, wmask)
+            extra_eq += leq
+            excl.append(f'<exclude body1="{p}_lift_c" body2="{name}"/>')
         weapon = f"""
       <body name="{p}_wpn" pos="{W['axle'][0]} {W['axle'][1]} {W['axle'][2]}">
         <joint name="{p}_wpn_j" type="hinge" axis="{a[0]} {a[1]} {a[2]}" armature="{weapon_armature(spec):.6g}" damping="{wd:.6g}"{lim}/>
-        <inertial pos="0 0 0" mass="{W['mass']}" fullinertia="{wfull}"/>
-        {wgeoms}
-      </body>"""
+        <inertial pos="{wcom[0]} {wcom[1]} {wcom[2]}" mass="{W['mass']}" fullinertia="{wfull}"/>
+        {wgeoms}{nested}
+      </body>{sib}"""
     else:
         weapon = f"""
       <body name="{p}_wpn" pos="0 0 0.02">
@@ -397,6 +499,10 @@ def _robot_xml(p, name, spec, ph, pos, yaw, rgba, wcol, P):
         <joint name="{p}_fly_j" type="hinge" axis="0 1 0" damping="1e-6"/>
         <inertial pos="0 0 0" mass="0.001" diaginertia="1e-9 1e-9 1e-9"/>
       </body>"""
+    if is_walker(spec):
+        wbodies, weq, _, _ = _walker_xml(p, spec, tmu)
+        wheels += wbodies
+        extra_eq += weq
     body = f"""
     <body name="{name}" pos="{pos[0]} {pos[1]} 0.001" euler="0 0 {yaw}">
       <freejoint name="{name}_root"/>
@@ -408,6 +514,9 @@ def _robot_xml(p, name, spec, ph, pos, yaw, rgba, wcol, P):
     # belt/chain coupling: every non-driven wheel follows the driven wheel on its side
     eq = []
     driven = {w["side"]: w["name"] for w in spec["wheels"] if w.get("driven")}
+    if is_walker(spec):
+        driven = {sh["side"]: sh["name"] for sh in spec["walker"]["shafts"] if sh["driven"]}
+    eq += extra_eq
     for w in spec["wheels"]:
         if not w.get("driven"):
             k = w.get("belt_ratio", 1.0)          # this wheel's speed / driven wheel's speed (pulley teeth)
@@ -422,7 +531,7 @@ def _robot_xml(p, name, spec, ph, pos, yaw, rgba, wcol, P):
     fg, fs, fl, _ = flywheel_prms(ph, spec)
     acts.append(f'<general name="{p}_flywheel" joint="{p}_fly_j" ctrllimited="true" ctrlrange="0 1" gaintype="fixed" '
                 f'gainprm="{fg:.6g}" biastype="affine" biasprm="0 0 {-fs:.6g}" forcelimited="true" forcerange="{-max(fl, 1e-6):.6g} {max(fl, 1e-6):.6g}"/>')
-    return body, eq, acts
+    return body, eq, acts, excl
 
 
 def build_xml(P: dict) -> str:
@@ -431,8 +540,8 @@ def build_xml(P: dict) -> str:
     hs, os_ = ROBOTS[P["hType"]], ROBOTS[P["oType"]]
     assets = sorted(_assets(hs) | _assets(os_))
     mesh_xml = "".join(f'<mesh name="{n}" file="{f}"/>' for n, f in assets)
-    hb, he, ha = _robot_xml("h", "huey", hs, slot_phys(P, "h"), (-A / 2, -A / 2), 0.785, "0.62 0.64 0.70 1", "0.85 0.2 0.2 1", P)
-    ob, oe, oa = _robot_xml("o", "opp", os_, slot_phys(P, "o"), (A / 2, A / 2), -2.356, "0.30 0.52 0.85 1", "0.95 0.75 0.2 1", P)
+    hb, he, ha, hx = _robot_xml("h", "huey", hs, slot_phys(P, "h"), (-A / 2, -A / 2), 0.785, "0.62 0.64 0.70 1", "0.85 0.2 0.2 1", P)
+    ob, oe, oa, ox = _robot_xml("o", "opp", os_, slot_phys(P, "o"), (A / 2, A / 2), -2.356, "0.30 0.52 0.85 1", "0.95 0.75 0.2 1", P)
     bmu = P["bodyMu"]
     walls = "".join(
         f'<geom name="wall_{n}" type="box" size="{sx} {sy} {WH / 2}" pos="{px} {py} {WH / 2}" material="wall_mat" '
@@ -445,6 +554,9 @@ def build_xml(P: dict) -> str:
     # tires meet the floor through normal-only pairs; tires.py adds their friction (no MuJoCo sliding chatter)
     pairs = "".join(f'<pair geom1="floor" geom2="{p}_t_{w["name"]}" condim="1"/>' for p, sp in (("h", hs), ("o", os_)) for w in sp["wheels"])
     pairs += "".join(f'<pair geom1="floor" geom2="{p}_s_{s["name"]}" condim="1"/>' for p, sp in (("h", hs), ("o", os_)) for s in sp.get("sliders", []))
+    pairs += "".join(f'<pair geom1="floor" geom2="{p}_f_{t["name"]}{i}" condim="1" solref="0.003 1" solimp="0.95 0.99 0.001"/>' for p, sp in (("h", hs), ("o", os_))
+                     if is_walker(sp) for t in sp["walker"]["treads"] for i in range(len(t["feet"])))
+    pairs += "".join(hx + ox)
     return f"""<mujoco model="nhrl_{P['arena']}_{P['hType']}_vs_{P['oType']}">
   <compiler angle="radian"/>
   <option timestep="{P['dtFar'] / 1000:.6g}" integrator="implicit" gravity="0 0 -9.81"/>

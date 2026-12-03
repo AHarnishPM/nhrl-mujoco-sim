@@ -17,6 +17,7 @@ m, d = s.model, s.data
 A = M.ARENAS[arena]['half']
 FLY = M.has_flywheel(s.hspec)
 ARM = M.is_arm(s.hspec)        # servo arm (Mommy Issues): position setting 0..1 like the weapon slider
+WALK = M.is_walker(s.hspec)    # cam-driven treads (Nardo)
 arm_w = s.hspec['weapon'].get('competition', 0.5) if ARM else None
 def place(x, y, th=0.0, wpn=0.0, fly=0.0):
     mujoco.mj_resetData(m, d)
@@ -59,6 +60,29 @@ for i in range(d.ncon):
     else: other += f6[0]
 tot = sum(F.values()) + other
 print(f"[{rid}] mass {sum(m.body_mass[b] for b in range(m.nbody) if m.body_rootid[b]==s.hid):.3f} kg; floor load: " + ", ".join(f"{k[4:]} {v/tot*100:.0f}%" for k, v in F.items()) + f", other {other/tot*100:.0f}%")
+# --- walker (Nardo): cam-driven treads. Speed vs throttle against 0.9 * ecc * shaft speed, ride bob, traction-limited push
+if M.is_walker(s.hspec):
+    e = s.hspec['walker']['ecc']; jw = m.dof_jntid  # noqa
+    shaft_dof = m.jnt_dofadr[m.joint('h_wl_j').id]
+    print(f"  walker: ecc {e*1000:.2f} mm, shaft armature {m.dof_armature[shaft_dof]:.2e} kg m^2, bob (1-sin(pi/4)) e = {(1-math.sin(math.pi/4))*e*1000:.2f} mm")
+    for u in (0.25, 0.5, 0.75, 1.0):
+        place(-A + 0.5, 0); run(0.4)
+        tr = run(1.2, u, u, rec=lambda: (state()['v'], float(d.qvel[shaft_dof]), float(d.qpos[s.h_qadr+2])))
+        v = np.mean([x[0] for x in tr[len(tr)//3:]]); w = np.mean([x[1] for x in tr[len(tr)//3:]])
+        zz = [x[2] for x in tr[len(tr)//3:]]
+        print(f"  throttle {u:.0%}: shaft {w*60/(2*math.pi):.0f} rpm, {v/0.3048:.2f} ft/s ({v*2.237:.2f} mph) vs 0.9*e*w = {0.9*e*w/0.3048:.2f} ft/s, z ripple {(max(zz)-min(zz))*1000:.2f} mm")
+    # push: ramp a backward force on the chassis until the robot stops advancing (traction limit)
+    place(-A + 0.5, 0); run(0.4)
+    last = None
+    for F in (10, 20, 30, 40, 50, 60, 70, 85, 100):
+        d.xfrc_applied[s.hid, 0] = -F
+        tr = run(0.8, 1, 1, rec=lambda: state()['v'])
+        v = float(np.mean(tr[len(tr)//2:])); last = (F, v)
+        print(f"  pushed back with {F:3d} N ({F*0.2248:.1f} lbf): speed {v:+.2f} m/s")
+        if v < 0.0:
+            break
+    d.xfrc_applied[s.hid, 0] = 0
+    # shaft speed vs load shows where the drive is traction-limited vs motor-limited
 # --- arm weapons: servo hold, step responses, floor push, self-righting (then straight + spin with the arm upright)
 if ARM:
     W = s.hspec['weapon']; wq = s.wqadr['h']; rng = W['range']; up = W.get('competition', 0.5)
@@ -83,7 +107,7 @@ if ARM:
               f"max lift {max(x['z'] for x in tr) * 1000:.0f} mm{'  FLIPPED' if flip else ''}")
     for w in (0.0, 1.0, 0.5, up):           # self-righting from upside down (servo set before the flip settles)
         mujoco.mj_resetData(m, d)
-        d.qpos[s.h_qadr:s.h_qadr + 7] = [0, 0, 0.075, 0, 1, 0, 0]
+        d.qpos[s.h_qadr:s.h_qadr + 7] = [0, 0, 0.16 if WALK else 0.075, 0, 1, 0, 0]   # high enough that the inverted top clears the floor
         d.qpos[s.o_qadr:s.o_qadr + 7] = [A - 0.3, A - 0.3, 0.002, 1, 0, 0, 0]
         mujoco.mj_forward(m, d); d.ctrl[:] = 0
         arm_w = up; run(0.8)

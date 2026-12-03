@@ -22,5 +22,10 @@ cite these (motor/ESC choices, measured weapon speeds, battery tests, weights).
 | `boms/Apollo_BOM_V2.xlsx` | Apollo | units mixed oz/g: use the "Weight in 1 Copy [lb]" column |
 | `boms/Beater_B_Barker_BOM.xlsx` | Beater B. Barker | total 14.113 lb (counts both battery lines) |
 
+## Nardo (Sportsman subteam)
+
+`nardo_notes.md` summarises the Sportsman Fall 2023 / Spring 2024 reports, the BOM and the 2025 revamp BOM (read from the CRC shared drive; the
+documents themselves are not copied here), plus what the STEP showed and which numbers are guesses.
+
 No BOM was provided for Benny. CAD files (STEP/STL/USDZ) are not stored here; they're large and
 the import scripts in `tools/robot_import/` take their path as an argument.

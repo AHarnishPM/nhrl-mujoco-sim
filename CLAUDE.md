@@ -22,6 +22,8 @@ docs and `INSTALL.md` for setup. The longer write-ups are in `docs/reports/`.
   - **Apollo:** a 12 lb vertical spinner built by the Kinetic subteam.
   - **Benny R. Johm** ("Benny", "BRJ"): a 12 lb invertible hub-motor drum by the Kinetic subteam
     (built 2024–25, weapon revamped 2025–26).
+  - **Nardo**: an 18 lb-class (15.65 lb fork config modelled) cleated **shuffler** (cam-driven walking treads, no wheels) with a
+    4-bar lifter, by the Sportsman subteam (2024, revamped 2025).
   - **Beater B. Barker** ("Beater"): a 14.1 lb (minibot bonus) beater-bar vertical spinner by the
     Kinetic subteam (2023–24) with a **counter-rotating anti-gyro flywheel** on its own motor.
 - **Two sims exist:**
@@ -92,7 +94,7 @@ hueysim/
   tune.py                   gain search (Optuna TPE default / random), resume from log, --validate-only, --profile
   web/index.html            control panel (2D canvas + three.js 3D view); web/vendor = three.js 0.170 (MIT)
 models/
-  robots/<id>/robot.json    bink, bink_noplow, box3, box12 (placeholder), apollo, benny, beater, mommy_issues
+  robots/<id>/robot.json    bink, bink_noplow, box3, box12 (placeholder), apollo, benny, beater, mommy_issues, nardo_fork
   meshes/bink/, meshes/apollo/, meshes/benny/, meshes/beater/   visual STLs + convex collision hulls (col_*.stl) + derived json
   meshes/huey_legacy/       old Huey meshes (unused)
   textures/nhrl_floor_{3lb,12lb}.png   floors rebuilt from real footage (section 9)
@@ -103,6 +105,7 @@ tools/
   robot_import/build_apollo.py     CAD STL -> Apollo model (picks parts by component id)
   robot_import/build_benny.py      CAD STEP -> Benny model (picks parts by CAD name, CAD colours): use this as the template
   robot_import/build_beater.py     CAD STEP -> Beater model (imports Benny's helpers; BOM masses; mirrors missing parts)
+  robot_import/build_nardo.py      CAD STEP -> Nardo fork config (walker treads, 4-bar lifter, feet; rebuilds the side walls, moves the battery)
   robot_import/build_mommy.py      CAD STEP -> Mommy Issues (arm weapon, floor sliders, paint by face normal from the render)
   floor_reconstruction/            homography/clean/render helpers used to make the floors
   make_floor.py                    procedural fallback floor
@@ -154,6 +157,9 @@ INSTALL.md, README.md, requirements*.txt
   (0.05) and tire μ lives on the tires. Walls and the roof have `priority=1` so `bodyMu` wins there.
   This fixed robots "climbing walls in reverse". Tire friction on the floor no longer goes through
   MuJoCo at all (next bullet).
+- **Walker feet (Nardo):** feet are box geoms (contype 1, conaffinity 0) with normal-only floor pairs; `Tires._feet` applies the cleat model to each
+  tread body. **`<pair>` elements do NOT inherit geom-default solref/solimp**: the foot pairs set a stiff `solref="0.003 1" solimp="0.95 0.99 0.001"`
+  explicitly (soft defaults made the robot sink 5 mm and walk slowly).
 - **Tire model (`hueysim/tires.py`, Dec 2026):** MuJoCo's convex contact pushes *sliding* contacts
   apart (one-step normal spike ~50× weight, then ~10 ms airborne) under every solver setting tried,
   so skidding wheels chattered, driven wheels spun up in the air and robots lost ~30% of their
@@ -207,6 +213,10 @@ INSTALL.md, README.md, requirements*.txt
   - Optional `flywheel` (Beater): `axle`, `axis` (opposite the weapon's), `mass`, `inertia`,
     `visual_parts`, motor `kv`, `R`, `ilim`, `ratio`, `drag`, optional `throttle_map`. Visual only
     (no collision); its mass is taken out of the chassis like the weapon's.
+  - Optional `walker` (Nardo): `ecc` (cam eccentricity, m), `shaft_armature`, `shafts[]` (driven rear + coupled front per side), `treads[]`
+    (`pin`, `pin_off`, `mass`, `com`, `inertia`, `feet`, `visual_parts`). `wheels` is empty; the driven map uses the shaft names `wl`/`wr`.
+  - `weapon.type: "fourbar"` (Nardo lifter): same slider/servo handling as `arm`, plus `slider_deg` (slider 0..1 → crank degrees),
+    `com`, `linkage` (coupler and rocker bodies) and `closure` (the `connect` that closes the loop).
 - **Weapon COM is put exactly on the axle.** The inertial pos is 0. A real 2 mm CAD imbalance at
   13k rpm would make about 4.7 kN of fake vibration.
 
@@ -482,6 +492,32 @@ INSTALL.md, README.md, requirements*.txt
   - Servo: upright → 100% in 0.12 s, → 50% in 0.14 s, → 0% (wrapped under) in 0.42 s with ~30° nose
     lift; peak 10.4 rad/s. A single jump 0% → 100% flips it over backwards (the arm levers out from under).
   - Self-rights from inverted at any setting. Inverted, the wheels don't reach the floor.
+
+### Nardo (Sportsman subteam, 2025 revamp, fork config) — `nardo_fork`
+- **Sources:** `Final Assembly.step` (Fusion, mm; fork config, 8 treads), Sportsman Fall 2023 / Spring 2024 reports, Nardo BOM, the 2025 revamp BOM, all
+  read from the CRC drive and summarised in `docs/sources/nardo_notes.md` (read it: it lists every guess). Aaron: use the fork config; the spikes are
+  "literal track spikes" but their material is unknown (aluminum modelled, BOM-consistent; steel adds ~0.46 lb); the battery is drawn outside the CAD,
+  so it's moved into the rear under the top plate.
+- **Build:** `python3 tools/robot_import/build_nardo.py "Final Assembly.step"` (imports Benny's helpers). Classifies parts into chassis / shafts / treads /
+  lifter links, rebuilds the missing aluminum side walls, copies the feet onto the protrusion treads (the export lacks them; BOM lists 32), asserts the
+  closure of the four-bar and the tread/shaft geometry. Mass by CAD volume × density with BOM weights where known; target **15.65 lb** (BOM 17.591
+  minus the 1.94 lb of wedges), COM ~6 mm left of centre.
+- **Walker model:** per side a driven rear shaft body (hinge about the lateral axis) and a front shaft locked to it by a `joint` equality; each tread is a chassis
+  child on two slide joints (x, z) so it stays level, pinned to its eccentric point on the rear shaft by a `connect`. Four treads per side at 90° phases.
+  Cam eccentricity **6.22 mm from the CAD** (the report says 0.75 in): mean speed 0.9·e·ω, bob 0.293·e ≈ 1.8 mm. Sim speed matches theory within 1–4%.
+- **Drive:** BadAss 2820-1820 kV (Rm 0.016, modelled R 0.04), 19.2:1 (16:1 P6S × 18T/15T belt, belt tooth counts **inferred**), AM32 80 A, 22.2 V → about
+  **4 ft/s (2.75 mph) at full throttle**, versus the report's 6.5–8.4 mph. Open: ask the team what it really did. Spin turn ≈ 425°/s at full stick.
+- **Lifter** (`weapon.type: "fourbar"`, `model.is_arm` is true for `arm` and `fourbar`): crank 53.2 / coupler 101.6 / rocker 89.0 / base 139.3 mm,
+  closed with a `connect`. Slider 0 = stowed (crank 70°), 1 = raised (crank 150°, 80° of travel, ~4.4 in of hook rise): the top is where the front bar (rocker) stands vertical, per Aaron's description of the real robot (the rocker peaks at 90.1° near 153° and swings back past it). ServoCity 32 RPM planetary at 22.2 V through
+  30T → 40T, as a position servo (stall 42 N·m, 0.225 s/60°; armature and ESC limit are guesses). Manual only; the AI never moves it.
+- **Paint** (Aaron's wedge-config photo): blue front/back plates, top plate + outer side walls fade from black (rear) to blue (front) in 16 colour bands
+  (MuJoCo meshes have one colour each, so `build_nardo.py` slices them; see `GRAD_N`), white UHMW treads/walls, bare aluminum lifter arms and forks.
+- **Speed:** two Nardos run at about real time (1.0×) at the 0.1 ms near-contact step. Larger steps change the walking result a lot (0.4 ms: wrong speed and turn
+  direction), so don't raise the walker's timestep. Aaron: accuracy over speed, Nardo is retired.
+- **Known behaviour:** the chassis hops at tread handover; the robot can't drive or self-right when inverted (it rests on the lifter arms); push strength
+  and the `characterize_robot.py` walker block (speed vs throttle, ripple, backward-force ramp) are the checks to run after changing the model.
+- **Not done:** `nardo_wedge` (+1.94 lb), hammer config, a PN profile (Bink's per-pixel gains are far too aggressive at 3–4 ft/s), scoring for lifter pins
+  (`scoring` is all zero except what the contact classes give).
 
 ### Adding a new robot (procedure that worked)
 1. **Ask for CAD:** **STEP preferred** (it keeps part names and colours; see Benny), **one file
@@ -773,4 +809,6 @@ one-sided drive in the CAD. Aaron was exporting it from Fusion web.
   tuning and benches can run on his Mac without copy-paste. The Cowork Linux VM is no longer used.
 - Next likely asks: feedback from playtesting Benny's profile; maybe a flip penalty or more circling
   focus and a retune; Apollo / Beater 12 lb profiles; Jörmungandr import; Benny/Beater other configs.
-
+- Later (Dec 3 2026): Nardo fork config imported (`nardo_fork`; walker drive + four-bar lifter support in `model.py`/`tires.py`; section 6). Loads in the panel
+  (2D and 3D) and runs headless as our robot and as the opponent. Uncommitted at the time of writing. Waiting on Aaron's playtest and the team's real
+  Nardo top speed before any PN retune.

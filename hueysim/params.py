@@ -51,7 +51,7 @@ SPEC: list[dict] = [
                  ["advance", "Script: faces you + advances"], ["juke", "Script: faces you, jukes when you close in"],
                  ["jink", "Script: random jinks"], ["evade", "Script: sidestep evader (250 ms reaction)"], ["circle", "Script: orbit arena center"]]},
     {"sec": "Weapons"},
-    {"key": "hWpn", "type": "float", "label": "Our robot: weapon power (Q / E); arm robots: servo position (0 = forward round under, 1 = back)", "min": 0, "max": 1, "step": 0.05, "default": 0.5},
+    {"key": "hWpn", "type": "float", "label": "Our robot: weapon power (Q / E); arm robots: servo position (0 = forward round under, 1 = back); Nardo lifter: 0 = stowed, 1 = raised", "min": 0, "max": 1, "step": 0.05, "default": 0.5},
     {"key": "oWpn", "type": "float", "label": "Opponent: weapon power (Q / E, or , / . in PVP); arm robots: servo position", "min": 0, "max": 1, "step": 0.05, "default": 0.5},
     {"key": "hFly", "type": "float", "label": "Our robot: anti-gyro flywheel power (Z / C; flywheel robots only)", "min": 0, "max": 1, "step": 0.05, "default": 0.75},
     {"key": "oFly", "type": "float", "label": "Opponent: anti-gyro flywheel power (Z / C, or [ / ] in PVP)", "min": 0, "max": 1, "step": 0.05, "default": 0.75},

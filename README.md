@@ -99,6 +99,7 @@ into that robot's own physics sliders, and the model rebuilds right away.
 | `benny` | Benny R. Johm (Kinetic, 12 lb hub-motor drum), big-wedge config | from the STEP (with CAD colours) + Fall 2024 – Spring 2026 reports, see below |
 | `beater` | Beater B. Barker (Kinetic, 14.1 lb beater bar with an anti-gyro flywheel), medium-wedge config | from the STEP + BOM + Fall 2023 / Spring 2024 reports, see below |
 | `mommy_issues` | Mommy Issues (CRC "for fun" 3 lb arm bot, 4.4 lb as designed): two rear wheels, front sliders, servo-driven sign arms | from the STEP + base-kit BOM; drive gearing, motor numbers and the arm servo guessed, see below |
+| `nardo_fork` | Nardo (CRC Sportsman 2025 revamp, fork config, 15.65 lb): cleated shuffler (cam-driven walking treads) with a 4-bar lifter | from the STEP + reports/BOMs; gearing, lifter stops and servo, spike material guessed, see `docs/sources/nardo_notes.md` |
 
 Each robot is a folder with a `robot.json` (geometry, wheels, drive and weapon specs) and
 optional meshes. Name collision meshes `col_*` and list them as `body_hulls`, `wedge_hulls`
@@ -265,6 +266,20 @@ Behaviour the sim produces:
   and flips it over backwards; stepping it back in smaller moves doesn't.
 - Upside down, any setting self-rights it (the arms reach the floor first). Its wheels don't reach
   the floor when it's inverted, so the arm is the only way back.
+
+## Nardo
+
+Nardo (CRC Sportsman subteam) has no wheels. Each side has two shafts with eccentric cams, and four rigid treads ride on them so every tread stays level
+while it circles. A tread on the floor walks the robot forward at about 0.9 x the cam radius x the shaft speed, and the next tread takes over every quarter
+turn. The treads carry spikes (track spikes) on their undersides. The model runs the real linkage (the cam radius, 6.22 mm, comes from the CAD) and
+puts friction on the spike feet through the cleat model in `hueysim/tires.py`.
+
+The weapon is a 4-bar lifter. The weapon slider is its **position**, like Mommy Issues' arm: 0 = stowed, 1 = raised (about 4 in of hook rise, up to where the front bar stands vertical). Q/E move it, and the AI
+never touches it. The HUD shows the crank angle ("arm N deg").
+
+At full throttle the model walks at about 4 ft/s (2.75 mph), well under the reports' 6 to 8 mph, because the CAD cam radius is 6.22 mm, not the 0.75 in the report
+quotes. The gear ratio (19.2:1), lifter stops, lifter servo limits and the spike material are guesses; `docs/sources/nardo_notes.md` lists them. Only the fork
+config is built. Inverted, the robot sits on its lifter arms and cannot drive. No PN profile is trained for it: the Bink gains are far too aggressive for a walker.
 
 ## What's modelled (and from where)
 

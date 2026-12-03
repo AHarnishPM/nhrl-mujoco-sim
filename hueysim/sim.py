@@ -202,7 +202,8 @@ class Sim:
             if err < best[0]:
                 best = (err, vmax)
         ph = M.slot_phys(self.P, "h")
-        driven_r = next(w["radius"] for w in self.hspec["wheels"] if w.get("driven"))
+        driven_r = (self.hspec["walker"]["ecc"] if M.is_walker(self.hspec)      # walker: peak foot speed = eccentricity x shaft speed
+                    else next(w["radius"] for w in self.hspec["wheels"] if w.get("driven")))
         v_noload = ph["BattV"] * ph["DriveKv"] / ph["DriveGear"] * 2 * math.pi / 60 * driven_r
         top = max(vs.max(), min(best[1], v_noload)) / M.FT
         place(0.0, -0.5)
@@ -600,5 +601,5 @@ class Sim:
         return {"camOff": cam, "foot": [spec["footprint"]["x"][0], spec["footprint"]["x"][1], hw],
                 "wedge": bool(spec["collision"]["wedge_hulls"]), "name": spec["name"], "outline": M.outline(spec),
                 "weapon": None if not M.has_weapon(spec) else {"x": w["axle"][0], "r": w["tip_r"], "hw": w["half_width"],
-                                                               "type": w["type"], "sign": w.get("sign_y")},
+                                                               "type": w["type"], "sign": w.get("sign_y"), "travel": (w.get("slider_deg") or [0, 0])[1]},
                 "wheels": [[wh["pos"][0], wh["pos"][1], wh["radius"], wh["half_width"]] for wh in spec["wheels"]]}
