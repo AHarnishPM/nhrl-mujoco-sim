@@ -71,13 +71,15 @@ class Sim:
         self.data = mujoco.MjData(self.model)
         m = self.model
         self.hid, self.oid = m.body("huey").id, m.body("opp").id
-        self.act = {n: m.actuator(n).id for n in ("h_drive_l", "h_drive_r", "h_weapon", "o_drive_l", "o_drive_r", "o_weapon")}
+        self.act = {n: m.actuator(n).id for n in ("h_drive_l", "h_drive_r", "h_weapon", "h_flywheel",
+                                                    "o_drive_l", "o_drive_r", "o_weapon", "o_flywheel")}
         self.h_qadr = m.jnt_qposadr[m.joint("huey_root").id]
         self.o_qadr = m.jnt_qposadr[m.joint("opp_root").id]
         self.h_vadr = m.jnt_dofadr[m.joint("huey_root").id]
         self.o_vadr = m.jnt_dofadr[m.joint("opp_root").id]
         self.h_wdof = m.jnt_dofadr[m.joint("h_wpn_j").id]
         self.o_wdof = m.jnt_dofadr[m.joint("o_wpn_j").id]
+        self.fdof = {"h": m.jnt_dofadr[m.joint("h_fly_j").id], "o": m.jnt_dofadr[m.joint("o_fly_j").id]}
         root = m.body_rootid
         self.h_geoms = {g for g in range(m.ngeom) if root[m.geom_bodyid[g]] == self.hid and m.geom_contype[g]}
         self.o_geoms = {g for g in range(m.ngeom) if root[m.geom_bodyid[g]] == self.oid and m.geom_contype[g]}
@@ -101,6 +103,8 @@ class Sim:
                 self._part[g] = 1
         self._part[self._wpn] = 2
         self.I_wpn = M.weapon_inertia_axial(self.hspec)
+        self.I_spin = {sl: (M.weapon_inertia_axial(sp), M.flywheel_inertia_axial(sp))
+                       for sl, sp in (("h", self.hspec), ("o", self.ospec))}
         self.h_cam, self.h_half_len, self.h_half_w = M.footprint(self.hspec)
         self.o_cam, self.o_half_len, self.o_half_w = M.footprint(self.ospec)
         self.contact_px = (self.h_half_len + self.o_half_len) * PX_PER_M   # camera-centre distance at front contact
@@ -114,7 +118,7 @@ class Sim:
     def apply_live(self):
         """Push live-tunable physics (motors, drag, friction) into the compiled model."""
         P = self.P
-        keys = [f"{sl}{k}" for sl in ("h", "o") for k in M.SLOT_KEYS] + ["bodyMu", "autoCal", "hWpn"]
+        keys = [f"{sl}{k}" for sl in ("h", "o") for k in M.SLOT_KEYS] + ["bodyMu", "autoCal", "hWpn", "hFly"]
         sig = tuple(P[k] for k in keys)
         if sig == self._live_sig:
             return
@@ -123,12 +127,15 @@ class Sim:
             ph = M.slot_phys(P, sl)
             dg, ds, dl = M.drive_prms(ph)
             wg, ws, wl, wd = M.weapon_prms(ph, spec)
-            for n, (g, s, lim) in {f"{sl}_drive_l": (dg, ds, dl), f"{sl}_drive_r": (dg, ds, dl), f"{sl}_weapon": (wg, ws, wl)}.items():
+            fg, fs, fl, fd = M.flywheel_prms(ph, spec)
+            for n, (g, s, lim) in {f"{sl}_drive_l": (dg, ds, dl), f"{sl}_drive_r": (dg, ds, dl), f"{sl}_weapon": (wg, ws, wl),
+                                   f"{sl}_flywheel": (fg, fs, fl)}.items():
                 a = self.act[n]
                 m.actuator_gainprm[a, 0] = g
                 m.actuator_biasprm[a, :3] = (0.0, 0.0, -s)
                 m.actuator_forcerange[a] = (-lim, lim)
             m.dof_damping[self.h_wdof if sl == "h" else self.o_wdof] = wd
+            m.dof_damping[self.fdof[sl]] = fd
             for g in self.tire_geoms[sl]:
                 m.geom_friction[g, 0] = ph["TireMu"]
         for g in self.body_geoms:
@@ -150,7 +157,9 @@ class Sim:
             d.qpos[self.o_qadr:self.o_qadr + 7] = [ARENA_HALF - 0.4, ARENA_HALF - 0.4, 0.001, 1, 0, 0, 0]
             mujoco.mj_forward(m, d)
             d.qvel[self.h_wdof] = w_ss
+            d.qvel[self.fdof["h"]] = M.flywheel_steady_omega(M.slot_phys(self.P, "h"), self.hspec, self.P["hFly"])
             d.ctrl[self.act["h_weapon"]] = M.weapon_u(self.hspec, self.P["hWpn"])
+            d.ctrl[self.act["h_flywheel"]] = M.weapon_u(self.hspec, self.P["hFly"], "flywheel") if M.has_flywheel(self.hspec) else 0.0
 
         def run(l, r, secs, skip):
             d.ctrl[self.act["h_drive_l"]], d.ctrl[self.act["h_drive_r"]] = l, r
@@ -206,7 +215,7 @@ class Sim:
         return {"x": px, "y": py, "th": th, "vx": float(v[0]) * PX_PER_M, "vy": -float(v[1]) * PX_PER_M,
                 "v": float(v[0] * R[0, 0] + v[1] * R[1, 0]) * PX_PER_M, "w": w, "up": float(R[2, 2]),
                 "roll": math.degrees(math.atan2(R[2, 1], R[2, 2])), "z": float(d.xpos[bid][2]),
-                "wpn": abs(float(d.qvel[wdof]))}
+                "wpn": abs(float(d.qvel[wdof])), "fly": abs(float(d.qvel[self.fdof["h" if bid == self.hid else "o"]]))}
 
     def true_states(self):
         return (self._body_state(self.hid, self.h_vadr, self.h_wdof, self.h_cam),
@@ -252,6 +261,8 @@ class Sim:
         if P["spunUp"]:
             d.qvel[self.h_wdof] = M.weapon_steady_omega(M.slot_phys(P, "h"), self.hspec, P["hWpn"])
             d.qvel[self.o_wdof] = M.weapon_steady_omega(M.slot_phys(P, "o"), self.ospec, P["oWpn"])
+            d.qvel[self.fdof["h"]] = M.flywheel_steady_omega(M.slot_phys(P, "h"), self.hspec, P["hFly"])
+            d.qvel[self.fdof["o"]] = M.flywheel_steady_omega(M.slot_phys(P, "o"), self.ospec, P["oFly"])
         mujoco.mj_forward(self.model, d)
         self.hist = []
         self._record()
@@ -451,6 +462,16 @@ class Sim:
         d.ctrl[a["o_drive_l"]], d.ctrl[a["o_drive_r"]] = self.opp_cmd
         d.ctrl[a["h_weapon"]] = M.weapon_u(self.hspec, self.P["hWpn"])
         d.ctrl[a["o_weapon"]] = M.weapon_u(self.ospec, self.P["oWpn"]) if M.has_weapon(self.ospec) else 0.0
+        for sl, spec in (("h", self.hspec), ("o", self.ospec)):
+            d.ctrl[a[f"{sl}_flywheel"]] = M.weapon_u(spec, self.P[f"{sl}Fly"], "flywheel") if M.has_flywheel(spec) else 0.0
+
+    def gyro_cancel(self, sl, S) -> float | None:
+        """Share of the weapon's angular momentum the counter-rotating flywheel cancels (None: no flywheel)."""
+        Iw, If = self.I_spin[sl]
+        spec = self.hspec if sl == "h" else self.ospec
+        if not M.has_flywheel(spec) or S["wpn"] * Iw < 1e-6:
+            return None
+        return If * S["fly"] / (Iw * S["wpn"])
 
     def step(self, secs: float):
         """Advance the simulation by `secs` of sim time (in 1 ms record periods)."""
@@ -506,8 +527,10 @@ class Sim:
         rpm = 60 / (2 * math.pi)
         return {
             "t": self.t, "roundT": self.t - self.round_start, "near": self.near,
-            "H": {k: H[k] for k in ("x", "y", "th", "up", "roll")} | {"v": H["v"] / C.PXFT, "w": H["w"] / DEG, "rpm": H["wpn"] * rpm, "lift": H["z"] * 1000},
-            "O": {k: O[k] for k in ("x", "y", "th", "up", "roll")} | {"v": O["v"] / C.PXFT, "w": O["w"] / DEG, "rpm": O["wpn"] * rpm, "lift": O["z"] * 1000},
+            "H": {k: H[k] for k in ("x", "y", "th", "up", "roll")} | {"v": H["v"] / C.PXFT, "w": H["w"] / DEG, "rpm": H["wpn"] * rpm, "lift": H["z"] * 1000,
+                                                                     "flyRpm": H["fly"] * rpm if M.has_flywheel(self.hspec) else None, "cancel": self.gyro_cancel("h", H)},
+            "O": {k: O[k] for k in ("x", "y", "th", "up", "roll")} | {"v": O["v"] / C.PXFT, "w": O["w"] / DEG, "rpm": O["wpn"] * rpm, "lift": O["z"] * 1000,
+                                                                     "flyRpm": O["fly"] * rpm if M.has_flywheel(self.ospec) else None, "cancel": self.gyro_cancel("o", O)},
             "bots": self.bots, "dbg": dict(r.dbg), "state": r.state, "cmd": self.cmd, "mode": self.P["mode"],
             "events": self.events, "stats": self.stats,
             "cal": {"speed": self.P["calSpeed"], "spin": self.P["calSpin"]},

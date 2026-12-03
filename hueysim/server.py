@@ -208,6 +208,8 @@ def make_handler(runner: Runner):
                             runner.sim.set_pad(slot, c.get("l", 0.0), c.get("r", 0.0))
                             if c.get("w") is not None:
                                 runner.sim.P[slot + "Wpn"] = round(max(0.0, min(1.0, float(c["w"]))), 3)
+                            if c.get("f") is not None:
+                                runner.sim.P[slot + "Fly"] = round(max(0.0, min(1.0, float(c["f"]))), 3)
                     return self._send(200, {"ok": True})
                 if self.path == "/action":
                     runner.action(body.get("action"))

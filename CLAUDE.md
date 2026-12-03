@@ -22,6 +22,8 @@ docs and `INSTALL.md` for setup. The longer write-ups are in `docs/reports/`.
   - **Apollo:** a 12 lb vertical spinner built by the Kinetic subteam.
   - **Benny R. Johm** ("Benny", "BRJ"): a 12 lb invertible hub-motor drum by the Kinetic subteam
     (built 2024–25, weapon revamped 2025–26).
+  - **Beater B. Barker** ("Beater"): a 14.1 lb (minibot bonus) beater-bar vertical spinner by the
+    Kinetic subteam (2023–24) with a **counter-rotating anti-gyro flywheel** on its own motor.
 - **Two sims exist:**
   1. `html_sandbox/*.html` is a single-file kinematic browser game, built first. It's for fast
      what-ifs and has no real physics.
@@ -84,14 +86,15 @@ hueysim/
   tune.py                   random search + refinement over gains
   web/index.html            control panel (2D canvas + three.js 3D view); web/vendor = three.js 0.170 (MIT)
 models/
-  robots/<id>/robot.json    bink, bink_noplow, box3, box12 (placeholder), apollo, benny
-  meshes/bink/, meshes/apollo/, meshes/benny/   visual STLs + convex collision hulls (col_*.stl) + derived json
+  robots/<id>/robot.json    bink, bink_noplow, box3, box12 (placeholder), apollo, benny, beater
+  meshes/bink/, meshes/apollo/, meshes/benny/, meshes/beater/   visual STLs + convex collision hulls (col_*.stl) + derived json
   meshes/huey_legacy/       old Huey meshes (unused)
   textures/nhrl_floor_{3lb,12lb}.png   floors rebuilt from real footage (section 9)
 presets/                    bink_pn_tuned.json, bink_legacy_tuned.json, bink_tuning_raw.json, old_huey_model/
 tools/
   robot_import/build_apollo.py     CAD STL -> Apollo model (picks parts by component id)
   robot_import/build_benny.py      CAD STEP -> Benny model (picks parts by CAD name, CAD colours): use this as the template
+  robot_import/build_beater.py     CAD STEP -> Beater model (imports Benny's helpers; BOM masses; mirrors missing parts)
   floor_reconstruction/            homography/clean/render helpers used to make the floors
   make_floor.py                    procedural fallback floor
   dev/characterize_robot.py        physics sanity check for any robot id
@@ -122,15 +125,17 @@ INSTALL.md, README.md, requirements*.txt
   bbox, which is what the CV sees.
 - **Slots:** our robot is slot `h` (body name `huey`), the opponent is slot `o` (body `opp`). Every
   per-robot slider is `h<Key>` / `o<Key>` from `model.SLOT_KEYS`: Mass, BattV, DriveKv, DriveGear,
-  DriveR, DriveEff, DriveIlim, TireMu, WpnKv, WpnR, WpnIlim, WpnRatio, WpnDrag. Picking a robot
+  DriveR, DriveEff, DriveIlim, TireMu, WpnKv, WpnR, WpnIlim, WpnRatio, WpnDrag, FlyKv, FlyR, FlyIlim,
+  FlyRatio, FlyDrag. Throttles are `hWpn`/`oWpn` and `hFly`/`oFly` (default 0.75). Picking a robot
   loads its spec values into that slot (`slot_defaults`). The server returns the changed keys so
   the UI updates.
 - **Geom naming (scoring depends on it):**
   - `{p}_c_body_*`, `{p}_c_wedge_*`, `{p}_c_weapon_*` are collision parts, scored as body / wedge /
     weapon.
   - `{p}_t_<wheel>` are tire cylinders; `{p}_vis` is the visual mesh.
-  - Joints are `{p}_<wheel>_j` and `{p}_wpn_j`. Actuators are `{p}_drive_l`, `{p}_drive_r`,
-    `{p}_weapon`.
+  - Joints are `{p}_<wheel>_j`, `{p}_wpn_j` and `{p}_fly_j`. Actuators are `{p}_drive_l`,
+    `{p}_drive_r`, `{p}_weapon`, `{p}_flywheel`. Every robot gets a fly body/joint/actuator (a
+    massless dummy when it has no flywheel) so indices stay fixed.
 - **Collision bitmasks:** bit 1 = robots and walls, bit 4 = floor. Floor contype/conaffinity is 4;
   robot parts default to 5. Weapon geoms are 5 or 1 depending on `wpnFloor` (whether the weapon
   can touch the floor).
@@ -161,6 +166,9 @@ INSTALL.md, README.md, requirements*.txt
     - Geometry: `hulls` (in the weapon body frame, origin at the axle) and `mesh`.
     - Motor: `kv`, `R`, `ilim`, `ratio`, `drag`, and optionally `throttle_map`.
   - Optional `team_marker_r` (disc radius, default 0.022 m).
+  - Optional `flywheel` (Beater): `axle`, `axis` (opposite the weapon's), `mass`, `inertia`,
+    `visual_parts`, motor `kv`, `R`, `ilim`, `ratio`, `drag`, optional `throttle_map`. Visual only
+    (no collision); its mass is taken out of the chassis like the weapon's.
 - **Weapon COM is put exactly on the axle.** The inertial pos is 0. A real 2 mm CAD imbalance at
   13k rpm would make about 4.7 kN of fake vibration.
 
@@ -194,6 +202,10 @@ INSTALL.md, README.md, requirements*.txt
   - Turning yaw × lateral L gives a **roll** torque, so one side lifts.
   - Measured Bink turn cap ≈ 111/(power + 0.011) °/s, i.e. ∝ 1/weapon power. The HTML sandbox
     uses this formula.
+- **Anti-gyro flywheel:** a second hinge body on the weapon axle spinning the other way, with its own
+  motor/ESC model and drag (`flywheel_prms`, `flywheel_steady_omega`, `weapon_u(spec, u, "flywheel")`).
+  Cancellation = I_f·ω_f / (I_w·ω_w), shown in the HUD (`snapshot` H/O `flyRpm`, `cancel`).
+  `characterize_robot.py` prints rpm/cancellation and turn tests with the flywheel off and at 75%.
 - **Drive belts:** non-driven wheels are equality-coupled to the driven wheel on the same side.
   Bink and Apollo are 1:1 (front driven). Benny drives the **rear** wheels and belts to the front
   at 27T → 37T (`belt_ratio` 0.730), so its 50 mm front wheels roll ~8% slower than the 39.6 mm
@@ -357,6 +369,35 @@ INSTALL.md, README.md, requirements*.txt
   (short/long/tooth), wall, wheel-guardless. Each should become its own id (`benny_steep`,
   `benny_forks`, …), ideally from a STEP per config.
 
+### Beater B. Barker (Kinetic subteam, 2023–24) — `beater` (medium-wedge config)
+- **Sources:** Fusion STEP + USDZ, `Beater_B._Barker_BOM.xlsx` (weights in column "Weight in 1 Copy
+  [lb]"), CRC Kinetic Fall 2023 and Spring 2024 reports, three Fusion screenshots (conversation only).
+- **Build:** `python tools/robot_import/build_beater.py "Beater B. Barker.step"`. CAD frame: mm,
+  x = lateral (+x = port = left), forward = −y, z up; ground = cleat tips (z ≈ −11.25).
+- **Weight:** Aaron: model at the BOM's **14.113 lb** (minibot bonus). BOM lines are spread over the
+  CAD bodies they name; 247 g with no CAD body is a lump above the battery. Caveats (told Aaron):
+  the BOM counts both battery lines (242 g + 592 g), and the Spring 2024 report says the limit was
+  13.2 lb. The real battery (SMC 4400, 140×45×45) is bigger than the one drawn in the CAD.
+- **Aaron: the COM is definitely inside the wheels (it drove normally); if it isn't, recheck. The
+  CAD may be missing screws or electronics.** The script asserts it. It was missing the left-rear
+  wheel's bearings/spacers/cleat screws, the starboard drive-motor cover and 3 guard screws:
+  `mirror_missing()` copies them from the other side. Result: COM 24 mm ahead of mid-wheelbase,
+  66% front load.
+- **Weapon:** S7 beater bar 803 g; I 1.77e-3 (report MATLAB 1.72e-3); 2820-910kv, 100 A, belt 1.284
+  (the competition 1.8" pulley: report 17,856 rpm no-load at 25.2 V). Drag 10.8%.
+- **Flywheel:** brass 3" × 0.125" tube + Al disks/rod/pulley, 720 g; 2814-1120kv, 60 A, belt 1.0645,
+  drag 11.4%. Aaron: use the report's cancellation figure if it exists (word of mouth was 40%).
+  Report Table 5: **42.8%** at weapon 16,071 rpm (old 2" pulley) and flywheel 19,885 rpm (75%).
+  I_f is set to 0.3459·I_w = 6.11e-4 (CAD gives 6.87e-4, which would be 48%). With the 1.8" pulley at
+  full weapon that's 38.3%; the Spring report blames a gyro wheel-lift loss on exactly this.
+- **Drive:** 2315-1110kv + Longbox 19.2:1 + 25T, belted to front 22T and rear 27T; modelled as front
+  driven at 16.896:1, rear `belt_ratio` 22/27. Cleat-tip radii 30.2 / 37.0 mm (equal surface speed).
+  Lumenier 51 A, 24 V, μ 1.0 (guess). Sim top speed 11.1 mph vs report 10.8.
+- **Wedges** sit exactly flush in the CAD; their hulls are lifted 1.5 mm, otherwise they carried the
+  whole nose (front wheels at 0% load) and tripped the robot.
+- **Other configs not built:** flat fork (± fork), small wedge fork, big wedge. Future ids
+  `beater_fork`, `beater_bigwedge`, …
+
 ### Adding a new robot (procedure that worked)
 1. **Ask for CAD:** **STEP preferred** (it keeps part names and colours; see Benny), **one file
    per config with all components visible**, plus the design report and BOM. A photo or render of
@@ -516,6 +557,7 @@ one-sided drive in the CAD. Aaron was exporting it from Fusion web.
   - Opponent driver = You: arrows/WASD + Shift + Q/E (Q/E adjust the robot you drive).
   - **PVP** (Our logic = Manual and Opponent driver = You): ours = WASD, Left Shift, Q/E;
     opponent = arrows, Right Shift, `,`/`.`.
+  - Flywheel: Z/C adjust the robot you drive (ours in Manual, else the opponent); `[`/`]` = opponent.
   - Shift keys are sent as `shiftleft` / `shiftright` (from `e.code`).
 - **RC transmitters** (FS-i6X via USB / FS-SM100, X-Lite S/Pro as an OpenTX USB joystick):
   - Read in `index.html` with the browser Gamepad API (poll every 20 ms).
@@ -524,7 +566,8 @@ one-sided drive in the CAD. Aaron was exporting it from Fusion web.
   - Presets assume AETR channel order. Learn picks the axis and sign by watching what moves.
     Calibration stores per-controller min/centre/max.
   - Saved in localStorage `nhrlSimPads`.
-  - `POST /pad {h: {l, r, w}, o: …}` → `Sim.set_pad()`. `w` writes `hWpn`/`oWpn` directly.
+  - `POST /pad {h: {l, r, w, f}, o: …}` → `Sim.set_pad()`. `w` writes `hWpn`/`oWpn` and `f` writes
+    `hFly`/`oFly` directly (optional `fly` channel in the panel).
   - The pad overrides the keyboard while fresh. It fails safe to (0, 0) after 0.3 s without
     updates and hands back to the keyboard after 5 s.
   - Snapshot `pad: {h, o}` = currently driving. The weapon channel also works while the AI drives
@@ -573,6 +616,8 @@ one-sided drive in the CAD. Aaron was exporting it from Fusion web.
   - The weapon plateau and drag come from the old blade (Spring 2025). The revamp blade may differ.
   - Per-part masses are rough; total and COM follow Aaron's description.
   - Other configs are still to build.
+- **Beater:** flywheel inertia is set from the report's 42.8% (11% below the CAD); drag values come
+  from rough battery tests; tireMu is a guess; the BOM weight includes two batteries.
 - **Box12** is a placeholder. Replace it with real 12 lb robots: Jörmungandr configs pending, and
   possibly an Apollo variant without the short forks (the team removed them at competition).
 - **No tuning yet** for 12 lb robots or the 16 ft cage. Per-pixel gains change meaning there

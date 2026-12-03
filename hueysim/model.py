@@ -44,6 +44,8 @@ SLOT_KEYS = {
     "DriveR": ("drive.R", 0.22), "DriveEff": ("drive.eff", 0.85), "DriveIlim": ("drive.ilim", 8), "TireMu": ("drive.tireMu", 0.8),
     "WpnKv": ("weapon.kv", 1800), "WpnR": ("weapon.R", 0.045), "WpnIlim": ("weapon.ilim", 45), "WpnRatio": ("weapon.ratio", 1.0),
     "WpnDrag": ("weapon.drag", 10),
+    "FlyKv": ("flywheel.kv", 1100), "FlyR": ("flywheel.R", 0.07), "FlyIlim": ("flywheel.ilim", 60),
+    "FlyRatio": ("flywheel.ratio", 1.0), "FlyDrag": ("flywheel.drag", 10),
 }
 
 
@@ -82,6 +84,11 @@ def slot_phys(P: dict, slot: str) -> dict:
 
 def has_weapon(spec) -> bool:
     return spec.get("weapon", {}).get("type", "none") != "none"
+
+
+def has_flywheel(spec) -> bool:
+    """A counter-rotating anti-gyro flywheel (Beater B. Barker): its own motor, ESC and throttle."""
+    return bool(spec.get("flywheel"))
 
 
 def footprint(spec):
@@ -133,18 +140,29 @@ def drive_prms(ph):
     return motor_affine(ph["BattV"], ph["DriveKv"], ph["DriveR"], ph["DriveGear"], ph["DriveEff"], ph["DriveIlim"])
 
 
-def weapon_prms(ph, spec):
-    if not has_weapon(spec):
-        return 0.0, 0.0, 0.0, 1e-6
-    gain, slope, lim = motor_affine(ph["BattV"], ph["WpnKv"], ph["WpnR"], ph["WpnRatio"], 1.0, ph["WpnIlim"])
-    loss = ph["WpnDrag"] / 100.0
+def _spinner_prms(ph, pre):
+    gain, slope, lim = motor_affine(ph["BattV"], ph[pre + "Kv"], ph[pre + "R"], ph[pre + "Ratio"], 1.0, ph[pre + "Ilim"])
+    loss = ph[pre + "Drag"] / 100.0
     return gain, slope, lim, slope * loss / max(1e-6, 1 - loss)
 
 
-def weapon_u(spec, throttle):
+def weapon_prms(ph, spec):
+    if not has_weapon(spec):
+        return 0.0, 0.0, 0.0, 1e-6
+    return _spinner_prms(ph, "Wpn")
+
+
+def flywheel_prms(ph, spec):
+    if not has_flywheel(spec):
+        return 0.0, 0.0, 0.0, 1e-6
+    return _spinner_prms(ph, "Fly")
+
+
+def weapon_u(spec, throttle, part="weapon"):
     """Stick throttle -> motor drive fraction. Robots whose weapon speed was measured against stick
-    position carry a weapon.throttle_map ([[stick, fraction of full speed], ...]); others are linear."""
-    tm = spec.get("weapon", {}).get("throttle_map")
+    position carry a weapon.throttle_map ([[stick, fraction of full speed], ...]); others are linear.
+    part="flywheel" reads flywheel.throttle_map the same way."""
+    tm = spec.get(part, {}).get("throttle_map")
     if not tm:
         return throttle
     xs, ys = zip(*tm)
@@ -164,11 +182,24 @@ def weapon_steady_omega(ph, spec, throttle):
     return min(gain * weapon_u(spec, throttle) / (slope + drag), lim / max(drag, 1e-12))
 
 
-def weapon_inertia_axial(spec) -> float:
-    if not has_weapon(spec):
-        return 1e-9
-    I, a = spec["weapon"]["inertia"], spec["weapon"]["axis"]
+def flywheel_steady_omega(ph, spec, throttle):
+    if not has_flywheel(spec):
+        return 0.0
+    gain, slope, lim, drag = flywheel_prms(ph, spec)
+    return min(gain * weapon_u(spec, throttle, "flywheel") / (slope + drag), lim / max(drag, 1e-12))
+
+
+def _axial(sec):
+    I, a = sec["inertia"], sec["axis"]
     return sum(a[i] * I[i][j] * a[j] for i in range(3) for j in range(3))
+
+
+def weapon_inertia_axial(spec) -> float:
+    return _axial(spec["weapon"]) if has_weapon(spec) else 1e-9
+
+
+def flywheel_inertia_axial(spec) -> float:
+    return _axial(spec["flywheel"]) if has_flywheel(spec) else 1e-9
 
 
 # ----------------------------------------------------------------------------- MJCF
@@ -205,6 +236,8 @@ def _assets(spec):
     if has_weapon(spec):
         files += [h + ".stl" for h in spec["weapon"].get("hulls", [])]
         files += _visual_files(spec["weapon"])
+    if has_flywheel(spec):
+        files += _visual_files(spec["flywheel"])
     return {(_mesh_name(spec, f), (spec["_mesh_dir"] / f).as_posix()) for f in files}
 
 
@@ -212,6 +245,7 @@ def _chassis_inertial(spec, ph):
     total = ph["Mass"] * LB
     wheel_m = sum(w["mass"] for w in spec["wheels"])
     wpn_m = spec["weapon"]["mass"] if has_weapon(spec) else 0.001
+    wpn_m += spec["flywheel"]["mass"] if has_flywheel(spec) else 0.001
     m_ch = max(0.05, total - wheel_m - wpn_m)
     extras = spec.get("extra_masses", [])
     m_cad = max(0.01, m_ch - sum(e["mass"] for e in extras))
@@ -287,6 +321,24 @@ def _robot_xml(p, name, spec, ph, pos, yaw, rgba, wcol, P):
         <joint name="{p}_wpn_j" type="hinge" axis="0 -1 0" damping="1e-6"/>
         <inertial pos="0 0 0" mass="0.001" diaginertia="1e-9 1e-9 1e-9"/>
       </body>"""
+    if has_flywheel(spec):      # counter-rotating anti-gyro mass on the same dead shaft, inside the weapon
+        Fw = spec["flywheel"]
+        _, _, _, fd = flywheel_prms(ph, spec)
+        I = Fw["inertia"]
+        ffull = f"{I[0][0]:.6g} {I[1][1]:.6g} {I[2][2]:.6g} {I[0][1]:.6g} {I[0][2]:.6g} {I[1][2]:.6g}"
+        a = Fw["axis"]
+        weapon += f"""
+      <body name="{p}_fly" pos="{Fw['axle'][0]} {Fw['axle'][1]} {Fw['axle'][2]}">
+        <joint name="{p}_fly_j" type="hinge" axis="{a[0]} {a[1]} {a[2]}" armature="1e-5" damping="{fd:.6g}"/>
+        <inertial pos="0 0 0" mass="{Fw['mass']}" fullinertia="{ffull}"/>
+        {_visual_geoms(spec, Fw, wcol)}
+      </body>"""
+    else:
+        weapon += f"""
+      <body name="{p}_fly" pos="0 0 0.02">
+        <joint name="{p}_fly_j" type="hinge" axis="0 1 0" damping="1e-6"/>
+        <inertial pos="0 0 0" mass="0.001" diaginertia="1e-9 1e-9 1e-9"/>
+      </body>"""
     body = f"""
     <body name="{name}" pos="{pos[0]} {pos[1]} 0.001" euler="0 0 {yaw}">
       <freejoint name="{name}_root"/>
@@ -309,6 +361,9 @@ def _robot_xml(p, name, spec, ph, pos, yaw, rgba, wcol, P):
             for s in ("l", "r")]
     acts.append(f'<general name="{p}_weapon" joint="{p}_wpn_j" ctrllimited="true" ctrlrange="0 1" gaintype="fixed" '
                 f'gainprm="{wg:.6g}" biastype="affine" biasprm="0 0 {-ws:.6g}" forcelimited="true" forcerange="{-max(wl, 1e-6):.6g} {max(wl, 1e-6):.6g}"/>')
+    fg, fs, fl, _ = flywheel_prms(ph, spec)
+    acts.append(f'<general name="{p}_flywheel" joint="{p}_fly_j" ctrllimited="true" ctrlrange="0 1" gaintype="fixed" '
+                f'gainprm="{fg:.6g}" biastype="affine" biasprm="0 0 {-fs:.6g}" forcelimited="true" forcerange="{-max(fl, 1e-6):.6g} {max(fl, 1e-6):.6g}"/>')
     return body, eq, acts
 
 

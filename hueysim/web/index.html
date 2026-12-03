@@ -157,11 +157,12 @@ document.getElementById('fileIn').onchange = async e => {
   e.target.value = '';
 };
 const keys = new Set();
-const GAME_KEYS = new Set(['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'w', 'a', 's', 'd', ' ', 'enter', 'shift', 'q', 'e', ',', '.', 'v']);
+const GAME_KEYS = new Set(['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'w', 'a', 's', 'd', ' ', 'enter', 'shift', 'q', 'e', ',', '.', 'v', 'z', 'c', '[', ']']);
 const keyName = e => e.key === 'Shift' ? e.code.toLowerCase() : e.key.toLowerCase();   // shiftleft / shiftright
 function sendKeys() { post('/keys', { keys: [...keys] }); }
 function nudgeWpn(key, d) {
-  const v = Math.round(Math.min(1, Math.max(0, P[key] + d)) * 20) / 20; inputs[key] && inputs[key].set(v); setParam(key, v); toast(`${key === 'hWpn' ? 'Our' : 'Opponent'} weapon ${(v * 100).toFixed(0)}%`);
+  const v = Math.round(Math.min(1, Math.max(0, P[key] + d)) * 20) / 20; inputs[key] && inputs[key].set(v); setParam(key, v);
+  toast(`${key[0] === 'h' ? 'Our' : 'Opponent'} ${key.endsWith('Fly') ? 'flywheel' : 'weapon'} ${(v * 100).toFixed(0)}%`);
 }
 window.addEventListener('keydown', e => {
   const k = keyName(e); if (!GAME_KEYS.has(k) && !k.startsWith('shift')) return;
@@ -172,6 +173,8 @@ window.addEventListener('keydown', e => {
   if (k === 'v') { if (!e.repeat) setView(view === '3d' ? '2d' : '3d'); return; }
   if (k === 'q' || k === 'e') { nudgeWpn(P.mode === 'manual' ? 'hWpn' : 'oWpn', k === 'e' ? 0.1 : -0.1); return; }
   if (k === ',' || k === '.') { nudgeWpn('oWpn', k === '.' ? 0.1 : -0.1); return; }
+  if (k === 'z' || k === 'c') { nudgeWpn(P.mode === 'manual' ? 'hFly' : 'oFly', k === 'c' ? 0.1 : -0.1); return; }   // anti-gyro flywheel
+  if (k === '[' || k === ']') { nudgeWpn('oFly', k === ']' ? 0.1 : -0.1); return; }
   if (!keys.has(k)) { keys.add(k); sendKeys(); }
 }, true);
 window.addEventListener('keyup', e => {
@@ -277,8 +280,9 @@ function updateHud() {
   if (S.mode === 'pn') s += `λ̇    ${f((d.losRate || 0) / DEG, 0)}°/s  Vc ${f((d.vc || 0) / PXFT)} ft/s\nω_pn ${f((d.wPN || 0) / DEG, 0)}°/s  PN wt ${f(d.pnW, 2)}  point wt ${f(d.wt, 2)}\n`;
   if (S.mode === 'intercept') s += `t_go  ${f(d.tgo, 2)} s\n`;
   s += `cmd   speed ${f(c.speed, 2)} turn ${f(c.turn, 2)}\n      L ${f(c.left, 2)}  R ${f(c.right, 2)}\n`;
-  s += `ours  ${f(S.H.v)} ft/s ${f(S.H.w, 0)}°/s  wpn ${f(S.H.rpm, 0)} rpm  roll ${f(S.H.roll, 1)}°${S.H.up < 0 ? '  UPSIDE DOWN' : ''}\n`;
-  s += `opp   ${f(S.O.v)} ft/s ${f(S.O.w, 0)}°/s  wpn ${f(S.O.rpm, 0)} rpm  roll ${f(S.O.roll, 1)}°${S.O.up < 0 ? '  UPSIDE DOWN' : ''}\n`;
+  const fly = b => b.flyRpm == null ? '' : `\n      flywheel ${f(b.flyRpm, 0)} rpm  cancels ${b.cancel == null ? '–' : f(b.cancel * 100, 0) + '%'} of the gyro`;
+  s += `ours  ${f(S.H.v)} ft/s ${f(S.H.w, 0)}°/s  wpn ${f(S.H.rpm, 0)} rpm  roll ${f(S.H.roll, 1)}°${S.H.up < 0 ? '  UPSIDE DOWN' : ''}${fly(S.H)}\n`;
+  s += `opp   ${f(S.O.v)} ft/s ${f(S.O.w, 0)}°/s  wpn ${f(S.O.rpm, 0)} rpm  roll ${f(S.O.roll, 1)}°${S.O.up < 0 ? '  UPSIDE DOWN' : ''}${fly(S.O)}\n`;
   s += `cal   top ${f(S.cal.speed)} ft/s  spin ${f(S.cal.spin, 0)}°/s   physics step ${S.near ? 'fine (near)' : 'normal'}\n`;
   s += `round score events ${S.roundEvents}${S.roundOver ? ' (round over)' : ''}   points ${st.points.toFixed(2)}\n`;
   s += `hits ${st.hits}  taken ${st.taken}  clashes ${st.wow}  we flipped ${st.flips}  they flipped ${st.oflips}`;
@@ -398,11 +402,12 @@ const PAD_PRESETS = {
            thr: { axis: 1, inv: false }, str: { axis: 0, inv: false }, left: { axis: 0, inv: false }, right: { axis: 1, inv: false },
            wpn: { axis: 2, inv: false }, useWpn: true },
 };
-const CH_NAMES = { thr: 'Drive (fwd/back)', str: 'Steering', left: 'Left drive', right: 'Right drive', wpn: 'Weapon' };
+const CH_NAMES = { thr: 'Drive (fwd/back)', str: 'Steering', left: 'Left drive', right: 'Right drive', wpn: 'Weapon', fly: 'Flywheel' };
 const LEARN_MSG = {
   thr: 'Learn: hold the drive stick FORWARD now (3 s)…', str: 'Learn: hold the steering stick RIGHT now (3 s)…',
   left: 'Learn: push the LEFT-side drive FORWARD now (3 s)…', right: 'Learn: push the RIGHT-side drive FORWARD now (3 s)…',
   wpn: 'Learn: with the weapon control at OFF, move it to FULL now (3 s)…',
+  fly: 'Learn: with the flywheel control at OFF, move it to FULL now (3 s)…',
 };
 const SLOT_NAMES = { h: 'Our robot', o: 'Opponent' };
 const PADCFG_KEY = 'nhrlSimPads';
@@ -446,7 +451,9 @@ function padDrive(slot, gp) {
   }
   let w = null;
   if (c.useWpn && c.wpn && c.wpn.axis != null && c.wpn.axis >= 0) { w = (chan(gp, c.wpn, 'lever') + 1) / 2; w = w < 0.03 ? 0 : Math.min(1, Math.round(w * 100) / 100); }
-  return { l: clamp1(l), r: clamp1(r), w };
+  let f = null;                          // anti-gyro flywheel (Beater B. Barker): its own lever channel
+  if (c.useWpn && c.fly && c.fly.axis != null && c.fly.axis >= 0) { f = (chan(gp, c.fly, 'lever') + 1) / 2; f = f < 0.03 ? 0 : Math.min(1, Math.round(f * 100) / 100); }
+  return { l: clamp1(l), r: clamp1(r), w, f };
 }
 function assignPad(slot, key) {
   padCfg[slot].id = key; savePadCfg();
@@ -506,6 +513,7 @@ function padTick() {
     if (!gp || learn || calib) continue;               // robots hold still (failsafe) while learning / calibrating
     body[slot] = padLive[slot];
     if (padLive[slot].w !== null) P[slot + 'Wpn'] = padLive[slot].w;
+    if (padLive[slot].f !== null) P[slot + 'Fly'] = padLive[slot].f;
   }
   if (Object.keys(body).length && !padTick.busy) {
     padTick.busy = true; post('/pad', body).catch(() => {}).finally(() => { padTick.busy = false; });
@@ -560,10 +568,11 @@ function renderPads() {
     };
     if (c.mix === 'tank') { chRow('left', 'stick'); chRow('right', 'stick'); } else { chRow('thr', 'stick'); chRow('str', 'stick'); }
     chRow('wpn', 'lever');
+    chRow('fly', 'lever');
     const wl = Object.assign(document.createElement('label'), { className: 'chk' });
     const wc = Object.assign(document.createElement('input'), { type: 'checkbox', checked: c.useWpn !== false });
     wc.onchange = () => { c.useWpn = wc.checked; savePadCfg(); wc.blur(); };
-    wl.append(wc, document.createTextNode('controller sets weapon power'));
+    wl.append(wc, document.createTextNode('controller sets weapon (and flywheel) power'));
     box.appendChild(wl);
     const dzr = document.createElement('div'); dzr.className = 'row';
     const r = Object.assign(document.createElement('input'), { type: 'range', min: 0, max: 0.25, step: 0.01, value: c.dead });
@@ -604,14 +613,15 @@ function renderPadLive() {
       : calib && calib.slot === slot ? 'calibrating…' : !ctrlOK ? (c.useWpn !== false ? 'weapon only (AI drives)' : 'not driving: AI has this robot')
       : driving ? 'driving' : 'waiting…';
     if (gp) {
-      for (const ch of ['thr', 'str', 'left', 'right', 'wpn']) if (els[ch]) {
+      for (const ch of ['thr', 'str', 'left', 'right', 'wpn', 'fly']) if (els[ch]) {
         const v = chan(gp, c[ch], els[ch].kind);
         bar(els[ch].bar, els[ch].kind === 'lever' ? (v + 1) / 2 : v, els[ch].kind !== 'lever');
       }
       if (els.axes.style.display !== 'none') els.axes.textContent = gp.axes.map((v, a) => `${a}: ${v >= 0 ? ' ' : ''}${v.toFixed(2)}`).join('   ');
     }
-    if (d) { bar(els.l, d.l, true); bar(els.r, d.r, true); els.w.textContent = d.w === null ? '' : `wpn ${(d.w * 100).toFixed(0)}%`; }
+    if (d) { bar(els.l, d.l, true); bar(els.r, d.r, true); els.w.textContent = d.w === null ? '' : `wpn ${(d.w * 100).toFixed(0)}%${d.f === null ? '' : ` fly ${(d.f * 100).toFixed(0)}%`}`; }
     if (d && d.w !== null && inputs[slot + 'Wpn']) inputs[slot + 'Wpn'].set(d.w);
+    if (d && d.f !== null && inputs[slot + 'Fly']) inputs[slot + 'Fly'].set(d.f);
   }
 }
 window.addEventListener('gamepadconnected', e => { toast(`Controller connected: ${e.gamepad.id.slice(0, 40)}`); renderPads(); });

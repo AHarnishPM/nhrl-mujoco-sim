@@ -22,6 +22,9 @@ _SLOT_SLIDERS = [  # suffix, label, min, max, step
     ("WpnKv", "Weapon motor kv", 200, 4000, 50), ("WpnR", "Weapon motor resistance (Ω)", 0.005, 0.5, 0.005),
     ("WpnIlim", "Weapon ESC current limit (A)", 5, 200, 1), ("WpnRatio", "Weapon reduction (motor:weapon)", 0.3, 6, 0.01),
     ("WpnDrag", "Weapon drag (% of no-load speed lost)", 0, 40, 1),
+    ("FlyKv", "Flywheel motor kv (flywheel robots)", 200, 4000, 10), ("FlyR", "Flywheel motor resistance (Ω)", 0.005, 0.5, 0.001),
+    ("FlyIlim", "Flywheel ESC current limit (A)", 5, 200, 1), ("FlyRatio", "Flywheel reduction (motor:flywheel)", 0.3, 6, 0.001),
+    ("FlyDrag", "Flywheel drag (% of no-load speed lost)", 0, 60, 0.5),
 ]
 
 
@@ -93,6 +96,8 @@ SPEC: list[dict] = [
     {"sec": "Weapons"},
     {"key": "hWpn", "type": "float", "label": "Our robot: weapon power (Q / E)", "min": 0, "max": 1, "step": 0.05, "default": 0.5},
     {"key": "oWpn", "type": "float", "label": "Opponent: weapon power (Q / E, or , / . in PVP)", "min": 0, "max": 1, "step": 0.05, "default": 0.5},
+    {"key": "hFly", "type": "float", "label": "Our robot: anti-gyro flywheel power (Z / C; flywheel robots only)", "min": 0, "max": 1, "step": 0.05, "default": 0.75},
+    {"key": "oFly", "type": "float", "label": "Opponent: anti-gyro flywheel power (Z / C, or [ / ] in PVP)", "min": 0, "max": 1, "step": 0.05, "default": 0.75},
     {"key": "spunUp", "type": "bool", "label": "Start rounds with weapons already at speed", "default": True},
     {"key": "wpnFloor", "type": "bool", "label": "Weapon can strike the floor", "default": True, "apply": "reset"},
 

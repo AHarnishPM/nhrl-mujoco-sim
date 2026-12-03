@@ -26,9 +26,13 @@ you change robot or arena, because relaunching it in the same process crashes on
 
 | Setup | Our robot (grey, pink corner) | Opponent (blue, teal corner) |
 | --- | --- | --- |
-| Opponent driver = You | your logic | arrows / WASD, Shift = half power, Q / E = weapon −/+ |
-| **PVP**: Our logic = Manual and Opponent driver = You | WASD, Left Shift, Q / E weapon | arrows, Right Shift, `,` / `.` weapon |
-| Our logic = Manual, scripted opponent | arrows / WASD, Shift, Q / E | script |
+| Opponent driver = You | your logic | arrows / WASD, Shift = half power, Q / E = weapon −/+, Z / C = flywheel −/+ |
+| **PVP**: Our logic = Manual and Opponent driver = You | WASD, Left Shift, Q / E weapon, Z / C flywheel | arrows, Right Shift, `,` / `.` weapon, `[` / `]` flywheel |
+| Our logic = Manual, scripted opponent | arrows / WASD, Shift, Q / E, Z / C | script |
+
+The flywheel keys only matter for robots with an anti-gyro flywheel (Beater). Each robot has its
+own **flywheel power** slider next to its weapon power (default 75%, what the team ran), and the
+HUD shows the flywheel rpm and how much of the weapon's gyro it cancels right now.
 
 Space pauses, Enter resets the round. **Save settings / Load settings** export and import
 JSON; `python run.py --config file.json` starts from one. Settings files saved before the
@@ -57,6 +61,8 @@ Steps:
      does the robot's mixing, so the sim gets exactly what the ESCs would.
    - **Weapon:** any lever, knob or switch channel. Off → full maps to 0 → 100% on the weapon
      slider.
+   - **Flywheel** (optional, Beater): another lever or knob for the anti-gyro flywheel slider. The
+     team ran Beater with the left dial on the weapon and the right dial on the flywheel.
 4. If the centre or ends look off (common with the FS-i6X's USB mode), press **Calibrate**.
 
 Notes:
@@ -82,6 +88,7 @@ into that robot's own physics sliders, and the model rebuilds right away.
 | `box12` | 12 lb box pusher, no weapon | **placeholder** drive specs until the team's 12 lb robots are imported |
 | `apollo` | Apollo (Kinetic, 12 lb vertical spinner), fork config | from the CAD + BOM + Fall 2025 / Spring 2026 reports, see below |
 | `benny` | Benny R. Johm (Kinetic, 12 lb hub-motor drum), big-wedge config | from the STEP (with CAD colours) + Fall 2024 – Spring 2026 reports, see below |
+| `beater` | Beater B. Barker (Kinetic, 14.1 lb beater bar with an anti-gyro flywheel), medium-wedge config | from the STEP + BOM + Fall 2023 / Spring 2024 reports, see below |
 
 Each robot is a folder with a `robot.json` (geometry, wheels, drive and weapon specs) and
 optional meshes. Name collision meshes `col_*` and list them as `body_hulls`, `wedge_hulls`
@@ -170,6 +177,52 @@ Behaviour the sim produces (check against the real robot):
 - The hard-reverse line in `characterize_robot.py` hits the far wall and the wedge levers the
   robot over. That's a test artifact; normal driving pitches only ±2°.
 
+## Beater B. Barker
+
+Built by `tools/robot_import/build_beater.py` from the Fusion STEP (same approach as Benny: parts
+by CAD name, CAD colours). The CAD's config is the **medium wedges** (one Ti wedge per side, no
+fork). A duplicate set of wedge nut strips is dropped. The CAD is missing some hardware on one
+side, so it's mirrored from the other: the left rear wheel's bearings, spacers and cleat screws,
+the starboard drive-motor cover, and three wheel-guard standoff screws.
+
+Beater's weapon is a beater bar with a **counter-rotating brass flywheel** inside it, on its own
+motor, ESC and throttle. In the sim the flywheel is a second spinning body on the same axle,
+spinning the other way. Its angular momentum subtracts from the weapon's, so the gyro you feel
+when turning shrinks. Nothing about this is scripted.
+
+| Piece | Value | Source |
+| --- | --- | --- |
+| Mass | **14.113 lb**, BOM total (minibot bonus). BOM lines are spread over their CAD bodies by volume; 247 g of BOM mass with no CAD body (wiring, connectors, receiver, …) sits above the battery. Chassis 4.32 kg, weapon 0.90 kg, flywheel 0.72 kg, wheels 97 / 134 g | BOM. Note: the BOM total counts both the 242 g and 592 g battery lines, and the Spring 2024 report gives a 13.2 lb limit |
+| COM | 24 mm ahead of mid-wheelbase, 49 mm up: **66% of the weight on the front wheels** | CAD + BOM; the report says the weapon's weight holds the front down |
+| Weapon | S7 beater bar 803 g + PA6-CF pulley + screws: I = 1.77e-3 kg·m² (report's MATLAB: 1.72e-3); tip r 65 mm | CAD, BOM, Fall 2023 report |
+| Weapon motor | BadAss 2820-910kv (0.047 Ω), V-Good 100 A ESC, belt 1.284:1 (the competition 1.8 in pulley) | BOM, Spring 2024 report, CAD |
+| Flywheel | 3 in × 0.125 in brass tube 412 g + 2 Al support disks + pulley rod + pulley; BadAss 2814-1120kv (0.046 Ω), V-Good 60 A ESC, belt 1.064:1 | BOM, Fall 2023 report |
+| Gyro cancellation | The report's **42.8%** (weapon 16,071 rpm with the old 2 in pulley, flywheel 19,885 rpm at 75%). The flywheel inertia is set to give exactly that: 6.11e-4 kg·m², **11% below** the CAD's 6.87e-4 (the CAD would give 48%) | Fall 2023 report, Table 5 |
+| Drag | Weapon 10.8%, flywheel 11.4% of no-load speed, fitted to the battery tests (weapon + flywheel ~1.5 kW for 3.5 min; flywheel alone ~0.56 kW at 75%). Rough: those tests had melting connectors and a different pulley | Spring 2024 report |
+| Drive | Per side: BadAss 2315-1110kv (0.102 Ω) + Longbox 19.2:1 + 25T pulley, belted to **both** wheels (22T front, 27T rear); Lumenier 51A ESC. The cleat tips (r 30.2 / 37.0 mm) run at the same surface speed front and rear. Contact is on the cleats (4-cleat drive at competition); μ 1.0 is a guess | BOM, Fall 2023 report Table 9, CAD |
+| Battery | SMC 6S LiHV 4400 mAh, 24 V under load | Spring 2024 report |
+| Wedges | The CAD wedges sit exactly flush with the floor. In the sim a flush wedge would carry the nose (the real cleats sink into the plywood), so the wedge collision hulls ride 1.5 mm up | — |
+
+Against the reports (theirs are no-load calculations at 25.2 V; the sim is 24 V with drag):
+
+| | Report | Sim |
+| --- | --- | --- |
+| Top speed | 10.8 mph | 11.1 mph (16.3 ft/s) |
+| Weapon, full stick | 17,856 rpm, 272 mph, 2.3 s to 95% | 15,170 rpm, 230 mph, 2.4 s to 90%. Without drag at 24 V the sim's formula gives 17,010 rpm (= 17,856 × 24/25.2) |
+| Flywheel at 75% | 19,885 rpm | 16,730 rpm (no drag at 24 V: 18,940) |
+| Cancellation | 42.8% (2 in pulley), so 38.5% with the 1.8 in pulley at full weapon | 38.3% at full weapon / 75% flywheel; 47.8% at 80% weapon; 64% at 60% weapon |
+
+Behaviour the sim produces:
+
+- Turning in place at full stick: 1,300°/s with the weapon off. At 60% weapon it drops to
+  280°/s with 35° of roll without the flywheel, and 810°/s with 5° of roll with the flywheel at
+  75%. At full weapon, even with the flywheel, full-stick spins lift one side (~37° of roll). The
+  Spring 2024 report describes this: Beater lifted its wheels in a quick turn against Junkernaut
+  after the faster pulley raised the weapon's gyro. Their suggested fix was to throttle the weapon
+  down more than the flywheel, and the sliders let you try that.
+- The hard-reverse line in `characterize_robot.py` hits the far wall (a test artifact, as with
+  the other 12 lb robots).
+
 ## What's modelled (and from where)
 
 | Piece | Model | Source |
@@ -236,11 +289,11 @@ hueysim/web/index.html   the control panel (2D canvas + three.js 3D view)
 hueysim/web/vendor/      three.js 0.170 (MIT), served locally so it works offline
 models/robots/<id>/      one robot.json per robot
 hueysim/bench.py, tune.py
-models/meshes/<robot>/   CAD-derived visual + collision meshes and derived inertias (bink, apollo, benny)
+models/meshes/<robot>/   CAD-derived visual + collision meshes and derived inertias (bink, apollo, benny, beater)
 models/meshes/huey_legacy/  the old Huey meshes
 models/textures/         generated floor textures (+ your logo.png)
 tools/make_floor.py      floor texture generator
-tools/robot_import/      CAD -> robot model scripts (build_apollo.py from STL, build_benny.py from STEP)
+tools/robot_import/      CAD -> robot model scripts (build_apollo.py from STL, build_benny.py / build_beater.py from STEP)
 tools/dev/characterize_robot.py  physics sanity check for any robot
 docs/reports/            tuning and slider-effects reports
 html_sandbox/            the original single-file browser sandbox

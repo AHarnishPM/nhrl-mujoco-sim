@@ -1,0 +1,505 @@
+{
+ "name": "Beater B. Barker (CRC Kinetic, medium-wedge config)",
+ "class": "12lb",
+ "mesh_dir": "../../meshes/beater",
+ "visual_parts": [
+  {
+   "mesh": "beater_body_black.stl",
+   "rgba": [
+    0.11,
+    0.11,
+    0.12,
+    1
+   ]
+  },
+  {
+   "mesh": "beater_body_copper.stl",
+   "rgba": [
+    0.8,
+    0.47,
+    0.37,
+    1
+   ]
+  },
+  {
+   "mesh": "beater_body_dark.stl",
+   "rgba": [
+    0.27,
+    0.27,
+    0.28,
+    1
+   ]
+  },
+  {
+   "mesh": "beater_body_darkred.stl",
+   "rgba": [
+    0.45,
+    0.13,
+    0.13,
+    1
+   ]
+  },
+  {
+   "mesh": "beater_body_metal.stl",
+   "rgba": [
+    0.66,
+    0.66,
+    0.67,
+    1
+   ]
+  },
+  {
+   "mesh": "beater_body_red.stl",
+   "rgba": [
+    0.77,
+    0.21,
+    0.15,
+    1
+   ]
+  },
+  {
+   "mesh": "beater_body_silver.stl",
+   "rgba": [
+    0.86,
+    0.87,
+    0.88,
+    1
+   ]
+  },
+  {
+   "mesh": "beater_body_smoke.stl",
+   "rgba": [
+    0.22,
+    0.22,
+    0.24,
+    1
+   ]
+  },
+  {
+   "mesh": "beater_body_white.stl",
+   "rgba": [
+    0.94,
+    0.94,
+    0.92,
+    1
+   ]
+  }
+ ],
+ "team_markers": [
+  [
+   -0.0676,
+   0.055,
+   0.1091
+  ],
+  [
+   -0.0676,
+   -0.055,
+   0.1091
+  ]
+ ],
+ "team_marker_r": 0.012,
+ "collision": {
+  "body_hulls": [
+   "col_billet0",
+   "col_billet1",
+   "col_billet2",
+   "col_billet3",
+   "col_upright_r0",
+   "col_upright_r1",
+   "col_upright_r2",
+   "col_upright_r3",
+   "col_upright_r4",
+   "col_upright_l0",
+   "col_upright_l1",
+   "col_upright_l2",
+   "col_upright_l3",
+   "col_upright_l4",
+   "col_guard_r0",
+   "col_guard_r1",
+   "col_guard_r2",
+   "col_guard_r3",
+   "col_guard_r4",
+   "col_guard_r5",
+   "col_guard_l0",
+   "col_guard_l1",
+   "col_guard_l2",
+   "col_guard_l3",
+   "col_guard_l4",
+   "col_guard_l5",
+   "col_topring0",
+   "col_topring1",
+   "col_topring2",
+   "col_bottomring0",
+   "col_bottomring1",
+   "col_bottomring2",
+   "col_cover0",
+   "col_cover1",
+   "col_cover2",
+   "col_cover3",
+   "col_cover4",
+   "col_cover5",
+   "col_cover6",
+   "col_cover7"
+  ],
+  "wedge_hulls": [
+   "col_wedge_l0",
+   "col_wedge_l1",
+   "col_wedge_l2",
+   "col_wedge_r0",
+   "col_wedge_r1",
+   "col_wedge_r2"
+  ],
+  "body_boxes": []
+ },
+ "footprint": {
+  "x": [
+   -0.0995,
+   0.1767
+  ],
+  "half_width": 0.1814
+ },
+ "mass_lb": 14.113,
+ "mass_notes": "BOM total 14.113 lb (minibot weight bonus; the team says this is right). It counts both the 1550 mAh (242 g) and the 4400 mAh (592 g) battery lines; the Spring 2024 report gives a 13.2 lb limit. 247 g of BOM mass has no CAD body and sits as a lump above the battery.",
+ "chassis_com_cad": [
+  0.00475,
+  0.00471,
+  0.04166
+ ],
+ "chassis_inertia_full": [
+  0.03549418220602978,
+  0.022114171135945895,
+  0.053572598855939166,
+  0.0016519986200181967,
+  -0.0004936629051402118,
+  0.0001130096365733322
+ ],
+ "chassis_mass_nominal": 4.317,
+ "chassis_inertia_box": [
+  0.25,
+  0.36,
+  0.09
+ ],
+ "extra_masses": [],
+ "wheels": [
+  {
+   "name": "fl",
+   "side": "l",
+   "driven": true,
+   "pos": [
+    0.07692,
+    0.12396,
+    0.03018
+   ],
+   "radius": 0.03018,
+   "half_width": 0.0064,
+   "mass": 0.0973,
+   "visual_parts": [
+    {
+     "mesh": "beater_wheel_fl_dark.stl",
+     "rgba": [
+      0.27,
+      0.27,
+      0.28,
+      1
+     ]
+    },
+    {
+     "mesh": "beater_wheel_fl_metal.stl",
+     "rgba": [
+      0.66,
+      0.66,
+      0.67,
+      1
+     ]
+    },
+    {
+     "mesh": "beater_wheel_fl_urethane.stl",
+     "rgba": [
+      0.85,
+      0.06,
+      0.06,
+      1
+     ]
+    }
+   ]
+  },
+  {
+   "name": "fr",
+   "side": "r",
+   "driven": true,
+   "pos": [
+    0.07692,
+    -0.12396,
+    0.03018
+   ],
+   "radius": 0.03018,
+   "half_width": 0.0064,
+   "mass": 0.0973,
+   "visual_parts": [
+    {
+     "mesh": "beater_wheel_fr_dark.stl",
+     "rgba": [
+      0.27,
+      0.27,
+      0.28,
+      1
+     ]
+    },
+    {
+     "mesh": "beater_wheel_fr_metal.stl",
+     "rgba": [
+      0.66,
+      0.66,
+      0.67,
+      1
+     ]
+    },
+    {
+     "mesh": "beater_wheel_fr_urethane.stl",
+     "rgba": [
+      0.85,
+      0.06,
+      0.06,
+      1
+     ]
+    }
+   ]
+  },
+  {
+   "name": "rl",
+   "side": "l",
+   "driven": false,
+   "pos": [
+    -0.07692,
+    0.12563,
+    0.03703
+   ],
+   "radius": 0.03703,
+   "half_width": 0.0076,
+   "mass": 0.1343,
+   "visual_parts": [
+    {
+     "mesh": "beater_wheel_rl_dark.stl",
+     "rgba": [
+      0.27,
+      0.27,
+      0.28,
+      1
+     ]
+    },
+    {
+     "mesh": "beater_wheel_rl_metal.stl",
+     "rgba": [
+      0.66,
+      0.66,
+      0.67,
+      1
+     ]
+    },
+    {
+     "mesh": "beater_wheel_rl_urethane.stl",
+     "rgba": [
+      0.85,
+      0.06,
+      0.06,
+      1
+     ]
+    }
+   ],
+   "belt_ratio": 0.8148
+  },
+  {
+   "name": "rr",
+   "side": "r",
+   "driven": false,
+   "pos": [
+    -0.07692,
+    -0.12563,
+    0.03703
+   ],
+   "radius": 0.03703,
+   "half_width": 0.0076,
+   "mass": 0.1343,
+   "visual_parts": [
+    {
+     "mesh": "beater_wheel_rr_dark.stl",
+     "rgba": [
+      0.27,
+      0.27,
+      0.28,
+      1
+     ]
+    },
+    {
+     "mesh": "beater_wheel_rr_metal.stl",
+     "rgba": [
+      0.66,
+      0.66,
+      0.67,
+      1
+     ]
+    },
+    {
+     "mesh": "beater_wheel_rr_urethane.stl",
+     "rgba": [
+      0.85,
+      0.06,
+      0.06,
+      1
+     ]
+    }
+   ],
+   "belt_ratio": 0.8148
+  }
+ ],
+ "coupling": "One drive motor per side: Longbox 19.2:1 -> 25T pulley, belted to the front wheel (22T) and the rear wheel (27T). Front modelled as driven at 16.896:1, rear coupled at 22/27; cleat-tip surface speeds match within 1%.",
+ "drive": {
+  "kv": 1110,
+  "gear": 16.896,
+  "R": 0.122,
+  "eff": 0.85,
+  "ilim": 51,
+  "battV": 24.0,
+  "tireMu": 1.0,
+  "notes": "BadAss 2315-1110kv (Rm 0.102 ohm, 30 A rated) + LR planetary 19.2:1 + 25T pulley per side; Lumenier 51A BLHeli_32 ESCs; R adds battery + wiring. SMC 6S LiHV 4400 (22.8 V nominal) modelled at 24 V. Contact on the Ti cleat tips (4-cleat drive at competition). tireMu is a guess. Report (Fall 2023, Table 9): 10.8 mph top speed, 0.10 s to top speed."
+ },
+ "weapon": {
+  "type": "vertical",
+  "axle": [
+   0.08527,
+   -0.00101,
+   0.0731
+  ],
+  "axis": [
+   0,
+   -1,
+   0
+  ],
+  "mass": 0.9018,
+  "inertia": [
+   [
+    0.003058823902556068,
+    -8.265316382308273e-08,
+    2.8683427605983895e-05
+   ],
+   [
+    -8.265316382308273e-08,
+    0.0017653992398747082,
+    -8.412634003121063e-09
+   ],
+   [
+    2.868342760598389e-05,
+    -8.412634003121063e-09,
+    0.0016341576334273132
+   ]
+  ],
+  "tip_r": 0.0653,
+  "half_width": 0.0476,
+  "hulls": [
+   "col_blade00",
+   "col_blade01",
+   "col_blade02",
+   "col_blade03",
+   "col_blade04",
+   "col_blade05",
+   "col_blade06",
+   "col_blade07",
+   "col_blade08",
+   "col_blade09",
+   "col_blade10",
+   "col_blade11"
+  ],
+  "visual_parts": [
+   {
+    "mesh": "beater_weapon_metal.stl",
+    "rgba": [
+     0.66,
+     0.66,
+     0.67,
+     1
+    ]
+   },
+   {
+    "mesh": "beater_weapon_red.stl",
+    "rgba": [
+     0.77,
+     0.21,
+     0.15,
+     1
+    ]
+   },
+   {
+    "mesh": "beater_weapon_white.stl",
+    "rgba": [
+     0.94,
+     0.94,
+     0.92,
+     1
+    ]
+   }
+  ],
+  "kv": 910,
+  "R": 0.067,
+  "ilim": 100,
+  "ratio": 1.2843,
+  "drag": 10.8,
+  "notes": "S7 beater bar (802.8 g, BOM) + PA6-CF pulley + screws on a 12 mm dead shaft. BadAss 2820-910kv (Rm 0.047, 65 A) belted at 1.284 (competition 1.8 in pulley: report 17,856 rpm no-load at 25.2 V); V-Good 100 A ESC. Drag fitted to the Spring 2024 3.5 min weapon + flywheel battery test (87% of 4400 mAh, ~1.5 kW; ~0.93 kW for the weapon at full stick)."
+ },
+ "flywheel": {
+  "axle": [
+   0.08527,
+   -0.00101,
+   0.0731
+  ],
+  "axis": [
+   0,
+   1,
+   0
+  ],
+  "mass": 0.7195,
+  "inertia": [
+   [
+    0.0008224581325429713,
+    -2.714701843604032e-09,
+    -8.02917695015439e-07
+   ],
+   [
+    -2.714701843604032e-09,
+    0.0006106663790175164,
+    -5.07271491159446e-09
+   ],
+   [
+    -8.029176950154392e-07,
+    -5.07271491159446e-09,
+    0.0008238344492418568
+   ]
+  ],
+  "visual_parts": [
+   {
+    "mesh": "beater_fly_metal.stl",
+    "rgba": [
+     0.66,
+     0.66,
+     0.67,
+     1
+    ]
+   },
+   {
+    "mesh": "beater_fly_white.stl",
+    "rgba": [
+     0.94,
+     0.94,
+     0.92,
+     1
+    ]
+   }
+  ],
+  "kv": 1120,
+  "R": 0.066,
+  "ilim": 60,
+  "ratio": 1.0645,
+  "drag": 11.4,
+  "inertia_cad": 0.0006872,
+  "notes": "Counter-rotating brass flywheel (3 in OD x 0.125 in wall, 412 g) + 2 Al support disks + pulley rod + pulley, inside the beater bar. BadAss 2814-1120kv (Rm 0.046) belted at 1.064, V-Good 60 A ESC, own throttle (team: right dial; they ran 75%). Inertia set so the report's 42.8% cancellation holds at its design point (weapon 16,071 rpm, flywheel 19,885 rpm): 6.107e-04 kg m^2 vs 6.872e-04 from the CAD. Drag fitted to the Spring 2024 test (flywheel alone at 75%: 67% of 1550 mAh in 2.5 min, ~0.56 kW)."
+ }
+}
