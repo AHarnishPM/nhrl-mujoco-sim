@@ -24,6 +24,7 @@ import json
 
 import numpy as np
 import math
+import os
 import pathlib
 
 LB = 0.45359237
@@ -217,8 +218,17 @@ def _mesh_name(spec, fname):
     return f"{spec['id']}__{pathlib.Path(fname).stem}"
 
 
+def headless() -> bool:
+    """Batch runs (bench/tune workers) set NHRL_HEADLESS=1: visual meshes are left out of the model.
+    Physics is identical (visual geoms never collide, inertias are explicit), and each worker needs
+    ~5x less memory (the painted CAD meshes are most of a model's size)."""
+    return os.environ.get("NHRL_HEADLESS") == "1"
+
+
 def _visual_files(obj):
     """Mesh files of a spec / wheel / weapon visual: painted parts if given, else the single mesh."""
+    if headless():
+        return []
     if obj.get("visual_parts"):
         return [v["mesh"] for v in obj["visual_parts"]]
     key = "visual_mesh" if "visual_mesh" in obj else "mesh"
@@ -227,6 +237,8 @@ def _visual_files(obj):
 
 def _visual_geoms(spec, obj, rgba, pos="0 0 0", name=None):
     """Visual geoms (no collision). Painted parts keep their own colours; a single mesh gets `rgba`."""
+    if headless():
+        return ""
     if obj.get("visual_parts"):
         return "".join(f'<geom type="mesh" mesh="{_mesh_name(spec, v["mesh"])}" pos="{pos}" contype="0" conaffinity="0" '
                        f'group="1" rgba="{" ".join(f"{c:.3f}" for c in v["rgba"])}"/>' for v in obj["visual_parts"])

@@ -37,6 +37,8 @@ SCENARIO_SETS = {
 
 
 def run_one(params: dict, scen: tuple, seed: int, secs: float, timeout: float) -> dict:
+    import os
+    os.environ.setdefault("NHRL_HEADLESS", "1")      # no visual meshes in batch runs: same physics, far less memory
     from .sim import Sim
     p = dict(params)
     p.update({"oType": scen[0], "opp": scen[1], "autoReset": True, "randomSpawn": True})
