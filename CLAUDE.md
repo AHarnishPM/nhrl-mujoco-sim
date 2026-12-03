@@ -491,8 +491,14 @@ one-sided drive in the CAD. Aaron was exporting it from Fusion web.
   - Try the `bink_legacy_tuned` gains.
   - Model the weapon-speed switching strategy and retune.
   - Consider a hybrid: legacy vs wedges, PN vs crossing targets.
-- These gains were tuned for Bink in the 3 lb cage. **Nothing has been tuned for Apollo or the 12 lb
-  cage yet.**
+- These gains were tuned for Bink in the 3 lb cage.
+- **Benny, 12 lb cage (Dec 2026, `presets/pn/benny_12lb.json`):** 60-candidate run (12 random, then
+  Optuna TPE; Benny weapon 65%, opponents at competition settings, Benny's scoring weights). Aaron picked
+  candidate #35 from a partial fresh-seed re-check: **15.23 ± 0.37 pts/min vs 9.86 ± 0.24 for the Bink
+  gains** (Apollo 16.7 vs 14.4, Benny 14.8 vs 7.6, Beater 14.2 vs 7.6). The search-best #14 re-checked at
+  14.65 ± 0.22. Notable: N 0.87 (vs 0.1 for Bink: some lead helps in the big cage), pnSpeedKp 0.0057 (per px,
+  so ≈ 0.011 in 3 lb terms), velWin 51 ms, latComp 89 ms, rNear 2.6 ft. Weak spot during the search:
+  circling opponents (20–50% timeouts). Awaiting Aaron's playtest. Apollo/Beater 12 lb profiles not trained.
 
 ---------------------------------------------------------------------------------------------------
 

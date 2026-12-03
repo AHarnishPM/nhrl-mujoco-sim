@@ -295,7 +295,9 @@ the flywheel at 75%.
 
 Tuned PN + pointing gains live in `presets/pn/<robot>_<arena>.json`. The panel loads the one for
 our robot and arena whenever either changes (toggle **Load the PN profile…**). `bink_3lb` is the
-Bink tuning above. Train one with:
+Bink tuning above. `benny_12lb` (Dec 2026) scored 15.2 ± 0.4 pts/min on fresh seeds against the
+12 lb robots vs 9.9 ± 0.2 for the Bink gains; the big gains are against Benny and Beater (≈ 7.6 → 14–15).
+Train one with:
 
 ```bash
 python -m hueysim.tune --mode pn --robot benny --arena 12lb --fixed hWpn=0.65 --budget 150 --jobs 8 --profile

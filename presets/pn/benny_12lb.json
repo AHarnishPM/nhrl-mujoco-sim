@@ -1,0 +1,19 @@
+{
+ "_about": "PN + pointing gains for benny in the 12lb cage: candidate #35 of a 60-candidate tuning run (random search, then Optuna TPE; 18 scenarios = Apollo/Benny/Beater x 6 scripted behaviours, 2 seeds x 30 s; Benny weapon 65%, opponents at their competition settings; Benny scoring sEB 0.5, sTE -0.4, sWC 0). Re-checked on 4 fresh seeds: 15.23 +/- 0.37 pts/min (Apollo 16.7, Benny 14.8, Beater 14.2) vs 9.86 +/- 0.24 for the Bink gains (Apollo 14.4, Benny 7.6, Beater 7.6). Picked by Aaron after a partial re-check (5 of 9 candidates).",
+ "pnTurnKp": 0.023506,
+ "pnTurnKd": 0.000757,
+ "pnSpeedKp": 0.005656,
+ "N": 0.867988,
+ "alignFar": 0.516478,
+ "rNear": 2.631155,
+ "pnOff": 1.755486,
+ "pnFull": 3.048115,
+ "pnMax": 0.805137,
+ "cutoff": 116.701179,
+ "speedExp": 0.675134,
+ "tp": 0.200394,
+ "velWin": 50.685784,
+ "latComp": 89.118769,
+ "trueForm": false,
+ "vmin": 2
+}
