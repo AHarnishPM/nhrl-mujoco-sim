@@ -151,7 +151,30 @@ INSTALL.md, README.md, requirements*.txt
   can touch the floor).
 - **Friction:** MuJoCo takes the **max** of two geoms' frictions, so the floor plane is set very low
   (0.05) and tire μ lives on the tires. Walls and the roof have `priority=1` so `bodyMu` wins there.
-  This fixed robots "climbing walls in reverse".
+  This fixed robots "climbing walls in reverse". Tire friction on the floor no longer goes through
+  MuJoCo at all (next bullet).
+- **Tire model (`hueysim/tires.py`, Dec 2026):** MuJoCo's convex contact pushes *sliding* contacts
+  apart (one-step normal spike ~50× weight, then ~10 ms airborne) under every solver setting tried,
+  so skidding wheels chattered, driven wheels spun up in the air and robots lost ~30% of their
+  sideways grip ("icy" floor, fake pitch bob). Now:
+  - Tire-floor contacts are normal-only (`<pair condim="1">` in `build_xml`; tire geoms contype 1).
+  - After every `mj_step`, `Tires.update` applies regularised Coulomb friction per tire (friction
+    ellipse, backward-Euler so it's stable), via `xfrc_applied` with a one-step lag.
+    eps = max(`tireCreep`, `tireSlip` × wheel ground speed).
+  - **Always advance the sim with `tires.step(m, d, tires, n)`**, never bare `mj_step`
+    (Sim.step, calibrate, characterize_robot.py). Cost ≈ 1.6× per step.
+  - Rubber: the robot's TireMu both ways. **Cleats** (wheel `"tread": "cleat"`: Apollo rears,
+    Benny and Beater all four): μ = slide + (peak − slide)·exp(−(v_slip/v_break)²),
+    v_break = max(`cleatBreakV`, `cleatBreakSlip` × vroll). Peak `cleatMuLong` 1.3 / `cleatMuLat` 1.2
+    (teeth set in the wood); sliding `cleatSlideLong` 1.1 / `cleatSlideLat` 0.85. All estimates.
+    Aaron: sliding cleats still grip ("light scratching", they rip chunks out of the plywood
+    wherever they drive), so sliding keeps most of the grip.
+  - Cleat plates (Ti, 20 teeth in claw pairs: hooked + slender) are nearly bidirectional, so no
+    forward/reverse asymmetry is modelled. Aaron: the hooked side faces the same way on every
+    wheel, rearward at the contact patch. The CAD had Benny rr and Beater fl + rr flipped; the
+    build scripts mirror them (`FLIP_CLEATS`).
+  - Big drifts at speed are real physics (turn radius v²/(μg) ≈ 12 ft at 20 ft/s). Aaron watched
+    Benny film: at that speed it really is slippery; the team drives slow on purpose.
 - **robot.json schema** (see `models/robots/apollo/robot.json`):
   - Identity and meshes: `id` (defaults to the folder name), `name`, `class` (3lb/12lb),
     `mesh_dir`, and either `visual_mesh` (one mesh, drawn in the slot colour: ours grey, theirs
@@ -165,7 +188,7 @@ INSTALL.md, README.md, requirements*.txt
     `chassis_mass_nominal` (preferred; scaled with the mass slider), or the `chassis_inertia_box`
     fallback, plus `extra_masses`.
   - `wheels[]`: `name`, `side`, `driven`, `pos`, `radius`, `half_width`, `mass`, `mesh`,
-    `mesh_offset`, optional `belt_ratio`. Non-driven wheels are coupled to the driven wheel on the
+    `mesh_offset`, optional `belt_ratio`, optional `tread` (`rubber` default / `cleat`). Non-driven wheels are coupled to the driven wheel on the
     same side by an equality joint: this wheel's angle = `belt_ratio` × the driven wheel's
     (default 1; Benny's front wheels are 27/37).
   - `drive`: `kv`, `gear`, `R`, `eff`, `ilim`, `battV`, `tireMu`.
@@ -661,6 +684,12 @@ one-sided drive in the CAD. Aaron was exporting it from Fusion web.
   - Other configs are still to build.
 - **Beater:** flywheel inertia is set from the report's 42.8% (11% below the CAD); drag values come
   from rough battery tests; tireMu is a guess; the BOM weight includes two batteries.
+- **Top speed (Apollo, Benny):** the sim matches the BOM maths (1090 kv × 24 V ÷ 14 on the real
+  wheel radius ≈ 16 mph). Benny's website info "14.1 mph (max)" is a calculation (22.2 V, 2.75"
+  wheel), not a measurement; the reports' "over 8 mph" is the only observation. Aaron is asking the
+  mechEs about drive-rate caps and how speed was measured. Match video could settle it.
+- **PN profiles were tuned on the old contact physics** (before `tires.py`). Benny's AI full-sends
+  (no speed cap; speedExp 0.68): an AI max-drive-throttle slider + a retune were proposed.
 - **Box12** is a placeholder. Replace it with real 12 lb robots: Jörmungandr configs pending, and
   possibly an Apollo variant without the short forks (the team removed them at competition).
 - **12 lb tuning:** only Benny has a profile (section 7). Apollo and Beater 12 lb profiles are not

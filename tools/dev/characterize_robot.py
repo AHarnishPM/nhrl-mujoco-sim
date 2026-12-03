@@ -9,6 +9,7 @@ import sys, math, numpy as np, mujoco
 sys.path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parents[2]))
 from hueysim.sim import Sim
 from hueysim import model as M
+from hueysim import tires as T
 rid = sys.argv[1] if len(sys.argv) > 1 else 'apollo'
 arena = '12lb' if M.ROBOTS[rid]['class'] == '12lb' else '3lb'
 s = Sim({"arena": arena, "hType": rid, "oType": "box3", "opp": "still", "autoCal": False, "spunUp": False}, seed=1)
@@ -30,7 +31,7 @@ def run(secs, l=0.0, r=0.0, dt=0.0002, rec=None):
     out = []
     n = int(round(secs/dt))
     for k in range(n):
-        mujoco.mj_step(m, d)
+        T.step(m, d, s.tires)
         if rec and k % 20 == 0: out.append(rec())
     return out
 def state():

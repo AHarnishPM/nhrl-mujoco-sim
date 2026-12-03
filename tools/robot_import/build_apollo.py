@@ -315,7 +315,7 @@ def main(stl):
         cb = to_body(np.array([wx, wy, wz]))
         vparts, _ = export(sorted(wheel_parts[k], key=str), f"apollo_wheel_{k}", "front_wheel" if driven else "rear_wheel", cb)
         M, _, _ = wheel_props[k]
-        wheels_json.append({"name": k, "side": k[1], "driven": driven, "pos": cb.round(5).tolist(),
+        wheels_json.append({"name": k, **({} if driven else {"tread": "cleat"}), "side": k[1], "driven": driven, "pos": cb.round(5).tolist(),
                             "radius": round(r * IN, 5), "half_width": round(hw * IN, 5), "mass": round(M * 1e-3, 4),
                             "visual_parts": vparts})
     print(f"visual faces: body {nf}, weapon {nw}")

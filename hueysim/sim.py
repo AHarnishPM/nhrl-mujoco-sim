@@ -10,6 +10,7 @@ import mujoco
 import numpy as np
 
 from . import model as M
+from . import tires as T
 from . import control as C
 from .control import ARENA, DEG, Ram, wrap_pi
 from .opponents import OpponentBrain, keyboard_command
@@ -70,6 +71,7 @@ class Sim:
         self.model = mujoco.MjModel.from_xml_string(M.build_xml(self.P))
         self.data = mujoco.MjData(self.model)
         m = self.model
+        self.tires = T.Tires(m, {"h": self.hspec, "o": self.ospec}, self.P)
         self.hid, self.oid = m.body("huey").id, m.body("opp").id
         self.act = {n: m.actuator(n).id for n in ("h_drive_l", "h_drive_r", "h_weapon", "h_flywheel",
                                                     "o_drive_l", "o_drive_r", "o_weapon", "o_flywheel")}
@@ -118,7 +120,8 @@ class Sim:
     def apply_live(self):
         """Push live-tunable physics (motors, drag, friction) into the compiled model."""
         P = self.P
-        keys = [f"{sl}{k}" for sl in ("h", "o") for k in M.SLOT_KEYS] + ["bodyMu", "autoCal", "hWpn", "hFly"]
+        keys = [f"{sl}{k}" for sl in ("h", "o") for k in M.SLOT_KEYS] + ["bodyMu", "autoCal", "hWpn", "hFly", "tireSlip", "tireCreep", "cleatMuLong", "cleatMuLat",
+                                                                                     "cleatSlideLong", "cleatSlideLat", "cleatBreakV", "cleatBreakSlip"]
         sig = tuple(P[k] for k in keys)
         if sig == self._live_sig:
             return
@@ -140,6 +143,7 @@ class Sim:
                 m.geom_friction[g, 0] = ph["TireMu"]
         for g in self.body_geoms:
             m.geom_friction[g, 0] = P["bodyMu"]
+        self.tires.set_params(P)
         if self._live_sig is not None:
             self.cal_dirty = True            # recalibrated at the next round reset
         self._live_sig = sig
@@ -166,7 +170,7 @@ class Sim:
             out = []
             n = max(1, int(round(0.004 / m.opt.timestep)))
             for _ in range(int(secs / 0.004)):
-                mujoco.mj_step(m, d, nstep=n)
+                T.step(m, d, self.tires, n)
                 if d.time >= skip:
                     R = d.xmat[self.hid].reshape(3, 3)
                     v = d.qvel[self.h_vadr:self.h_vadr + 3]
@@ -179,7 +183,7 @@ class Sim:
         n = max(1, int(round(0.004 / m.opt.timestep)))
         ts, vs = [], []
         while d.qpos[self.h_qadr] < ARENA_HALF - 0.7 and d.time < 3.0:
-            mujoco.mj_step(m, d, nstep=n)
+            T.step(m, d, self.tires, n)
             R = d.xmat[self.hid].reshape(3, 3)
             v = d.qvel[self.h_vadr:self.h_vadr + 3]
             ts.append(d.time); vs.append(float(v[0] * R[0, 0] + v[1] * R[1, 0]))
@@ -524,11 +528,11 @@ class Sim:
             n = max(1, int(round(REC_DT / dt)))
             if self.near:
                 for _k in range(n):
-                    mujoco.mj_step(m, d)
+                    T.step(m, d, self.tires)
                     self.t += dt
                     self._check_hits()
             else:
-                mujoco.mj_step(m, d, nstep=n)
+                T.step(m, d, self.tires, n)
                 self.t += n * dt
                 self._check_hits()
             self._record()

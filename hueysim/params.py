@@ -110,6 +110,14 @@ SPEC: list[dict] = [
     _slot_section("o", "Opponent physics (resets to the robot's specs when you change robot)") + [
     {"sec": "Contact"},
     {"key": "bodyMu", "type": "float", "label": "Armor / chassis / wall friction μ (both robots)", "min": 0.05, "max": 1.0, "step": 0.05, "default": 0.35},
+    {"key": "tireSlip", "type": "float", "label": "Tire compliance: grip peaks at this slip ratio / tan(slip angle)", "min": 0.0, "max": 0.3, "step": 0.01, "default": 0.08},
+    {"key": "tireCreep", "type": "float", "label": "Tire creep speed scale when parked (m/s)", "min": 0.0005, "max": 0.05, "step": 0.0005, "default": 0.002},
+    {"key": "cleatMuLong", "type": "float", "label": "Ti cleats: peak μ along the rolling direction, teeth set in the wood (estimate)", "min": 0.2, "max": 2.5, "step": 0.05, "default": 1.3},
+    {"key": "cleatMuLat", "type": "float", "label": "Ti cleats: peak μ sideways, teeth set in the wood (estimate)", "min": 0.1, "max": 2.0, "step": 0.05, "default": 1.2},
+    {"key": "cleatSlideLong", "type": "float", "label": "Ti cleats: sliding μ along the rolling direction, wheelspin / lock-up (estimate)", "min": 0.1, "max": 2.5, "step": 0.05, "default": 1.1},
+    {"key": "cleatSlideLat", "type": "float", "label": "Ti cleats: sliding μ sideways, teeth ploughing / scratching the wood (estimate)", "min": 0.1, "max": 2.0, "step": 0.05, "default": 0.85},
+    {"key": "cleatBreakV", "type": "float", "label": "Ti cleats: slip speed where teeth tear out, parked (m/s)", "min": 0.005, "max": 0.5, "step": 0.005, "default": 0.03},
+    {"key": "cleatBreakSlip", "type": "float", "label": "Ti cleats: slip ratio / tan(slip angle) where teeth tear out, rolling", "min": 0.02, "max": 1.0, "step": 0.01, "default": 0.15},
 
     {"sec": "Physics step"},
     {"key": "dtFar", "type": "float", "label": "Timestep when robots are apart (ms; >0.2 makes the gyro unstable)", "min": 0.02, "max": 1.0, "step": 0.05, "default": 0.2},

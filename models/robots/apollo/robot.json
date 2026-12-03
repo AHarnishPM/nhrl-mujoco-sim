@@ -198,6 +198,7 @@
   },
   {
    "name": "rl",
+   "tread": "cleat",
    "side": "l",
    "driven": false,
    "pos": [
@@ -231,6 +232,7 @@
   },
   {
    "name": "rr",
+   "tread": "cleat",
    "side": "r",
    "driven": false,
    "pos": [

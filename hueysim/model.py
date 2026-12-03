@@ -318,7 +318,7 @@ def _robot_xml(p, name, spec, ph, pos, yaw, rgba, wcol, P):
         <joint name="{p}_{w['name']}_j" type="hinge" axis="0 1 0" damping="0.0005" armature="0.0003"/>
         <inertial pos="0 0 0" mass="{wm}" diaginertia="{itr:.3g} {iax:.3g} {itr:.3g}"/>
         <geom name="{p}_t_{w['name']}" type="cylinder" size="{r:.5f} {hw:.5f}" quat="0.70710678 0.70710678 0 0"
-              friction="{tmu} 0.005 0.0001" group="{1 if not vis else 3}" rgba="{shown}"/>
+              friction="{tmu} 0.005 0.0001" contype="1" conaffinity="1" group="{1 if not vis else 3}" rgba="{shown}"/>
         {vis}
       </body>""")
     if has_weapon(spec):
@@ -406,6 +406,8 @@ def build_xml(P: dict) -> str:
     walls += (f'<geom name="roof" type="box" size="{A} {A} {T}" pos="0 0 {WH + T}" group="3" rgba="0 0 0 0" '
               f'friction="{bmu} 0.005 0.0001" priority="1" contype="1" conaffinity="1"/>')
     eqs = "".join(he + oe)
+    # tires meet the floor through normal-only pairs; tires.py adds their friction (no MuJoCo sliding chatter)
+    pairs = "".join(f'<pair geom1="floor" geom2="{p}_t_{w["name"]}" condim="1"/>' for p, sp in (("h", hs), ("o", os_)) for w in sp["wheels"])
     return f"""<mujoco model="nhrl_{P['arena']}_{P['hType']}_vs_{P['oType']}">
   <compiler angle="radian"/>
   <option timestep="{P['dtFar'] / 1000:.6g}" integrator="implicit" gravity="0 0 -9.81"/>
@@ -431,6 +433,7 @@ def build_xml(P: dict) -> str:
     {hb}
     {ob}
   </worldbody>
+  <contact>{pairs}</contact>
   {'<equality>' + eqs + '</equality>' if eqs else ''}
   <actuator>
     {''.join(ha + oa)}

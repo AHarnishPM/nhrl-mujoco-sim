@@ -45,6 +45,7 @@ WEAPON_AXLE = np.array([-51.15, -0.31])      # (x, z): bearing / sleeve / blade 
 Y_MID = 103.0                                # robot centre line (between the front wheels)
 FRONT_R = 50.0                               # front contact radius (cleat tips), see docstring
 REAR_R = 39.64                               # rear cleat tips (CAD)
+FLIP_CLEATS = ("rr",)                        # cleat plates drawn front-to-back in the CAD (hooked teeth must face rear)
 BELT_TEETH = (27, 37)                        # rear pulley / front hub groove (FFT of the tooth profile)
 TREAD_R = (44.9, 48.0)                       # rebuilt urethane ring on the front hub's tread land
 
@@ -272,6 +273,12 @@ def main(step):
         parts.append({"path": f"{k} rebuilt front cleat", "mesh": cm, "rgb": rear_cleat["rgb"], "group": k,
                       "mass_g": 1.5 * s * s * 4.43})
 
+    # the CAD's rear-right cleat is mounted front-to-back vs the left one: mirror it about its axle (CAD x = rearward)
+    for p in parts:
+        if p["group"] in FLIP_CLEATS and "Cleat" in p["path"]:
+            v = p["mesh"].vertices.copy(); v[:, 0] = 2 * wc[p["group"]][0] - v[:, 0]
+            p["mesh"] = trimesh.Trimesh(v, p["mesh"].faces[:, ::-1].copy(), process=False)
+
     # ---------------------------------------------------------------- masses (g)
     fixed_total = 0.0
     for p in parts:
@@ -414,7 +421,7 @@ def main(step):
         cb = F(np.array([c[0], c[1], c[2]]))
         cb[2] = (F.front_b if front else F.rear_b)[2]       # exact axle heights after levelling
         vis, _ = export([p for p in parts if p["group"] == k], f"benny_wheel_{k}", cb)
-        w = {"name": k, "side": "l" if k[1] == "l" else "r", "driven": not front, "pos": cb.round(5).tolist(),
+        w = {"name": k, "tread": "cleat", "side": "l" if k[1] == "l" else "r", "driven": not front, "pos": cb.round(5).tolist(),
              "radius": round((FRONT_R if front else REAR_R) * 1e-3, 5),
              "half_width": 0.0045 if front else 0.0035, "mass": round(wheels[k][0] * 1e-3, 4), "visual_parts": vis}
         if front:

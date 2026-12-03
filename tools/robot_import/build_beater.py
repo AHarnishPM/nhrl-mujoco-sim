@@ -101,6 +101,7 @@ PALETTE = {"red": [0.77, 0.21, 0.15, 1], "darkred": [0.45, 0.13, 0.13, 1], "whit
 COLOUR_OVERRIDE = {"Flywheel Support Disk": "metal", "Flywheel Pulley Rod": "metal", "Flywheel Pulley - Zander": "metal",
                    "Longer Weapon Spacer": "metal", "Shorter Weapon Spacer": "metal", "Electronics Cover": "smoke",
                    "Cleat:": "metal", "Standoff": "metal"}
+FLIP_CLEATS = ("fl", "rr")      # cleat plates drawn front-to-back in the CAD (hooked teeth must face rear)
 MIRROR_CHASSIS = ("Drive Motor Protector", "Standoff Screw 0.25-20")   # drawn on one side only
 TEAM_MARKERS_CAD = [(55.0, 75.0, 97.5), (-55.0, 75.0, 97.5)]      # on the electronics cover
 
@@ -249,6 +250,10 @@ def main(src):
         ure = [p for p in parts if p["group"] == k and "Urethane" in p["path"]]
         wr[k] = max(float(radial(p["mesh"], c[1:]).max()) for p in cl)
         ur[k] = max(float(radial(p["mesh"], c[1:]).max()) for p in ure)
+    for p in parts:                                          # cleat plates drawn front-to-back: mirror about the axle
+        if p["group"] in FLIP_CLEATS and "Cleat:" in p["path"]:
+            v = p["mesh"].vertices.copy(); v[:, 1] = 2 * wc[p["group"]][1] - v[:, 1]
+            p["mesh"] = trimesh.Trimesh(v, p["mesh"].faces[:, ::-1].copy(), process=False)
     FR, RR = np.mean([wr["fl"], wr["fr"]]), np.mean([wr["rl"], wr["rr"]])
     print("wheel centres (CAD):", {k: v.round(1).tolist() for k, v in wc.items()})
     print(f"cleat tips r front {FR:.2f} / rear {RR:.2f} mm; urethane r front {np.mean([ur['fl'], ur['fr']]):.2f} / "
@@ -401,7 +406,7 @@ def main(src):
         cb[2] = (F.front_b if front else F.rear_b)[2]
         vis, _ = export([p for p in parts if p["group"] == k], f"beater_wheel_{k}", cb)
         ure = next(p for p in parts if p["group"] == k and "Urethane" in p["path"])
-        w = {"name": k, "side": "l" if k[1] == "l" else "r", "driven": front, "pos": cb.round(5).tolist(),
+        w = {"name": k, "tread": "cleat", "side": "l" if k[1] == "l" else "r", "driven": front, "pos": cb.round(5).tolist(),
              "radius": round((FR if front else RR) * 1e-3, 5), "half_width": round(float(ure["mesh"].extents[0]) / 2e3, 4),
              "mass": round(wheels[k][0] * 1e-3, 4), "visual_parts": vis}
         if not front:

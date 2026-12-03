@@ -241,6 +241,7 @@ Behaviour the sim produces:
 | Weapon | One spinning hinge joint, 275 g, inertia 1.13×10⁻⁴ kg·m² from the AR500 disk geometry; 2836 1800 kv motor curve, 45 A ESC limit, 1.12:1 belt ratio, drag slider. Per-robot **target weapon power** (default 60% → ~16,900 rpm) | CAD, BOM |
 | Gyro | Not hand-coded: it comes from the rigid-body dynamics of the spinning weapon on the chassis | — |
 | Cage | ¾" plywood floor with Behr Pro i300 dead-flat latex; LEGO tire μ slider (default 0.8, an estimate). Closed box (walls + roof), as the real cages are | NHRL wiki |
+| Tires | Floor friction is computed outside MuJoCo's contact solver (`hueysim/tires.py`): regularised Coulomb with a friction ellipse, so skids don't chatter. Titanium cleats grip harder while the teeth are set in the wood and keep most of it while sliding (Contact sliders; estimates) | tested |
 | Physics step | Implicit integrator, 0.2 ms apart and 0.1 ms near contact. Larger steps make the gyro numerically unstable | tested |
 
 **Not accurate:** what a weapon hit does to the target. There's no armor compression or
