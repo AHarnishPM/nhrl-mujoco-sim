@@ -344,6 +344,7 @@ tools/make_floor.py      floor texture generator
 tools/robot_import/      CAD -> robot model scripts (build_apollo.py from STL, build_benny.py / build_beater.py from STEP)
 tools/dev/characterize_robot.py  physics sanity check for any robot
 docs/reports/            tuning and slider-effects reports
+docs/sources/            the team's design reports and BOMs the robot models come from
 html_sandbox/            the original single-file browser sandbox
 CLAUDE.md                project context for whoever picks this up next
 ```

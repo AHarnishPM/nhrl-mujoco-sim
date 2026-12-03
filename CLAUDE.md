@@ -108,6 +108,8 @@ tools/
   dev/characterize_robot.py        physics sanity check for any robot id
 html_sandbox/               bink_guidance_sim.html (current), huey_guidance_sim.html (older)
 docs/reports/               bink_mujoco_tuning_report.md, huey_html_slider_effects_report.md
+docs/sources/               the team's Kinetic semester reports (Fall 2023 – Spring 2026) and BOMs (PBK, Apollo,
+                            Beater) the robots were built from; see docs/sources/README.md. CAD files are not in git
 INSTALL.md, README.md, requirements*.txt
 ```
 
