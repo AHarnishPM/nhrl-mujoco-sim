@@ -538,6 +538,8 @@ one-sided drive in the CAD. Aaron was exporting it from Fusion web.
   - Default sampler: Optuna multivariate TPE (`--sampler tpe`, n_startup 10, starting gains enqueued
     first). Every logged candidate, from either sampler, is loaded as a finished trial on restart.
     `--sampler random` = the original random search, then local refinement around the best four.
+  - `--validate-only --top N --val-seeds K`: replays the top N logged candidates + the start on seeds
+    1001.. one seed at a time (mean ± SE across seeds) and with `--profile` writes the winner.
   - Common random numbers (same seeds per candidate).
   - Validate the top candidates on unseen seeds and report mean ± SE.
   - Weapons were held at a constant 50% for tuning (Aaron's choice; varying it comes later).

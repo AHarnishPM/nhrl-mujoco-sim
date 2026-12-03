@@ -308,7 +308,15 @@ evade / circle / jink. The search also tunes the PN distance settings (`rNear`, 
 `pnMax`), since the 16 ft cage changes the scale. Every candidate is logged to
 `tuning_runs/pn_<robot>_<arena>.jsonl`: if the run stops (laptop sleeps, Ctrl+C), the same command
 continues where it left off (`--fresh` starts over). The winner is checked against the starting
-gains on fresh seeds before the profile is written.
+gains on fresh seeds before the profile is written. With this much noise, re-check a wider field
+afterwards (no search; replays the logged run's top candidates one seed at a time):
+
+```bash
+python -m hueysim.tune --mode pn --robot benny --arena 12lb --fixed hWpn=0.65 --validate-only --top 8 --val-seeds 4 --jobs 7 --profile
+```
+
+It prints each candidate's fresh-seed mean ± SE and per-opponent scores, writes
+`tuning_runs/<name>_recheck.json`, and (with `--profile`) makes the winner the profile.
 
 ## Files
 

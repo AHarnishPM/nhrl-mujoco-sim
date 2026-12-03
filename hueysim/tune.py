@@ -113,6 +113,63 @@ def search_tpe(a, space, start, prev, tried, ev_new, log_path, t0):
               f"~{eta:.0f} min left  {json.dumps({k: round(v, 5) for k, v in c.items()})}", flush=True)
 
 
+def write_profile(robot, arena, best, start_vals, about):
+    path = pn_profile_path(robot, arena)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    prof_out = {"_about": about, **{k: (round(best[k], 6) if isinstance(best[k], float) else best[k])
+                                    for k in PN_PROFILE_KEYS if k in best}}
+    for k in PN_PROFILE_KEYS:
+        prof_out.setdefault(k, start_vals[k])
+    json.dump(prof_out, open(path, "w"), indent=1)
+    print(f"wrote PN profile {path}")
+
+
+def validate_only(a, prev, start, start_vals, base, opps, robot, arena, name, out, log_dir):
+    """Re-check the best logged candidates on seeds no search or earlier check used, one seed at a time so
+    the spread across seeds shows how much of each score is luck."""
+    import statistics as st
+    if not prev:
+        raise SystemExit(f"no logged candidates in {log_dir / (name + '.jsonl')}")
+    ranked = sorted(prev, key=lambda e: -e["res"]["score"])
+    cands = [("start", start, None)] + [(f"#{prev.index(e) + 1}", e["c"], e["res"]["score"]) for e in ranked[:a.top]]
+    seeds = list(range(1001, 1001 + a.val_seeds))
+    print(f"re-checking the starting gains and the top {a.top} of {len(prev)} logged candidates on {len(seeds)} fresh seeds "
+          f"x {len(opps)} scenarios x {a.secs:.0f} s, {a.jobs} jobs", flush=True)
+    rows, t0 = [], time.time()
+    with mp.get_context("spawn").Pool(a.jobs) as pool:
+        for i, (label, c, search) in enumerate(cands):
+            per = [evaluate(to_params(c, base), opps, [sd], a.secs, pool=pool) for sd in seeds]
+            sc = [r["score"] for r in per]
+            mean, se = st.mean(sc), (st.stdev(sc) / len(sc) ** 0.5 if len(sc) > 1 else float("nan"))
+            by_opp = {}
+            for r in per:
+                for k, v in r.items():
+                    if k != "score":
+                        by_opp.setdefault(k.split(":")[0], []).append(v["points_per_min"])
+            rows.append({"label": label, "c": c, "search": search, "mean": mean, "se": se, "seeds": sc,
+                         "by_opp": {k: st.mean(v) for k, v in by_opp.items()}, "per_seed": per})
+            left = (time.time() - t0) / (i + 1) * (len(cands) - i - 1) / 60
+            print(f"  {label:6s} search {('%6.2f' % search) if search is not None else '     -'}  fresh {mean:6.2f} +/- {se:4.2f}  "
+                  f"seeds {[round(x, 1) for x in sc]}  " + "  ".join(f"{k} {v:.1f}" for k, v in rows[-1]["by_opp"].items())
+                  + f"   ~{left:.0f} min left", flush=True)
+    best = max(rows[1:], key=lambda r: r["mean"])
+    st0 = rows[0]
+    print(f"\nwinner {best['label']}: {best['mean']:.2f} +/- {best['se']:.2f} pts/min on fresh seeds "
+          f"(search score {best['search']:.2f}); starting gains {st0['mean']:.2f} +/- {st0['se']:.2f}")
+    json.dump({"rows": [{k: v for k, v in r.items() if k != "per_seed"} for r in rows], "seeds": seeds},
+              open(log_dir / f"{name}_recheck.json", "w"), indent=1)
+    params = to_params(best["c"], base)
+    json.dump({k: (round(v, 6) if isinstance(v, float) else v) for k, v in params.items()}, open(out, "w"), indent=1)
+    if a.profile and a.mode == "pn":
+        sc = {k: v for k, v in robot_scoring(robot).items() if v != DEFAULTS[k]}
+        about = (f"PN + pointing gains for {robot} in the {arena} cage, from `python -m hueysim.tune` "
+                 + (f"with its scoring weights {json.dumps(sc)}, " if sc else "")
+                 + f"({len(prev)} candidates, {len(opps)} scenarios, fixed {json.dumps({k: v for k, v in base.items() if k != 'mode'})}). "
+                 f"Re-checked the top {a.top} on {len(seeds)} fresh seeds: {best['mean']:.2f} +/- {best['se']:.2f} pts/min "
+                 f"vs {st0['mean']:.2f} +/- {st0['se']:.2f} for the starting gains.")
+        write_profile(robot, arena, params, start_vals, about)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--mode", choices=list(SPACES), default="pn")
@@ -132,6 +189,11 @@ def main(argv=None):
     ap.add_argument("--sampler", choices=["tpe", "random"], default="tpe",
                     help="tpe: Optuna's multivariate TPE (learns from every result; needs `pip install optuna`); "
                          "random: the original random search + local refinement")
+    ap.add_argument("--validate-only", action="store_true",
+                    help="no search: replay the top --top logged candidates (and the starting gains) on --val-seeds "
+                         "fresh seeds each, report mean +/- SE across seeds, and (with --profile) write the winner")
+    ap.add_argument("--top", type=int, default=8, help="candidates to re-check with --validate-only")
+    ap.add_argument("--val-seeds", type=int, default=4, help="fresh seeds per candidate with --validate-only")
     a = ap.parse_args(argv)
 
     base = json.load(open(a.config)) if a.config else {}
@@ -165,6 +227,8 @@ def main(argv=None):
     prev = [] if a.fresh or not log_path.exists() else [json.loads(l) for l in open(log_path) if l.strip()]
     if a.fresh and log_path.exists():
         log_path.unlink()
+    if a.validate_only:
+        return validate_only(a, prev, start, start_vals, base, opps, robot, arena, name, out, log_dir)
     print(f"tuning {a.mode} for {robot} in the {arena} cage: {len(opps)} scenarios x {len(seeds)} seeds x {a.secs:.0f} s, "
           f"budget {a.budget}, {a.jobs} jobs" + (f"; resuming after {len(prev)} logged candidates" if prev else ""), flush=True)
     tried, t0 = [], time.time()
