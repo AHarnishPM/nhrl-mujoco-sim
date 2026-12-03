@@ -53,6 +53,7 @@ class Sim:
         self.stats = new_stats()
         self.keys: set[str] = set()
         self.pad: dict = {"h": None, "o": None}    # analog drive from a USB RC transmitter: (left, right, wall time)
+        self.arm_pad: dict = {"h": None, "o": None}   # RC weapon stick on an arm robot: (throttle -1..1, wall time)
         self.events: list[dict] = []
         self._built_sig = None
         self._live_sig = None
@@ -82,6 +83,8 @@ class Sim:
         self.h_wdof = m.jnt_dofadr[m.joint("h_wpn_j").id]
         self.o_wdof = m.jnt_dofadr[m.joint("o_wpn_j").id]
         self.fdof = {"h": m.jnt_dofadr[m.joint("h_fly_j").id], "o": m.jnt_dofadr[m.joint("o_fly_j").id]}
+        self.wqadr = {sl: m.jnt_qposadr[m.joint(f"{sl}_wpn_j").id] for sl in ("h", "o")}
+        self.is_arm = {"h": M.is_arm(self.hspec), "o": M.is_arm(self.ospec)}
         root = m.body_rootid
         self.h_geoms = {g for g in range(m.ngeom) if root[m.geom_bodyid[g]] == self.hid and m.geom_contype[g]}
         self.o_geoms = {g for g in range(m.ngeom) if root[m.geom_bodyid[g]] == self.oid and m.geom_contype[g]}
@@ -121,7 +124,7 @@ class Sim:
         """Push live-tunable physics (motors, drag, friction) into the compiled model."""
         P = self.P
         keys = [f"{sl}{k}" for sl in ("h", "o") for k in M.SLOT_KEYS] + ["bodyMu", "autoCal", "hWpn", "hFly", "tireSlip", "tireCreep", "cleatMuLong", "cleatMuLat",
-                                                                                     "cleatSlideLong", "cleatSlideLat", "cleatBreakV", "cleatBreakSlip"]
+                                                                                     "cleatSlideLong", "cleatSlideLat", "cleatBreakV", "cleatBreakSlip", "sliderMu"]
         sig = tuple(P[k] for k in keys)
         if sig == self._live_sig:
             return
@@ -138,6 +141,8 @@ class Sim:
                 m.actuator_biasprm[a, :3] = (0.0, 0.0, -s)
                 m.actuator_forcerange[a] = (-lim, lim)
             m.dof_damping[self.h_wdof if sl == "h" else self.o_wdof] = wd
+            if self.is_arm[sl]:              # gearbox ratio slider: rotor inertia seen at the arm
+                m.dof_armature[self.h_wdof if sl == "h" else self.o_wdof] = M.arm_armature(spec, ph["WpnRatio"])
             m.dof_damping[self.fdof[sl]] = fd
             for g in self.tire_geoms[sl]:
                 m.geom_friction[g, 0] = ph["TireMu"]
@@ -162,7 +167,7 @@ class Sim:
             mujoco.mj_forward(m, d)
             d.qvel[self.h_wdof] = w_ss
             d.qvel[self.fdof["h"]] = M.flywheel_steady_omega(M.slot_phys(self.P, "h"), self.hspec, self.P["hFly"])
-            d.ctrl[self.act["h_weapon"]] = M.weapon_u(self.hspec, self.P["hWpn"])
+            d.ctrl[self.act["h_weapon"]] = self.arm_hold_u("h", d) if self.is_arm["h"] else M.weapon_u(self.hspec, self.P["hWpn"])
             d.ctrl[self.act["h_flywheel"]] = M.weapon_u(self.hspec, self.P["hFly"], "flywheel") if M.has_flywheel(self.hspec) else 0.0
 
         def run(l, r, secs, skip):
@@ -170,6 +175,8 @@ class Sim:
             out = []
             n = max(1, int(round(0.004 / m.opt.timestep)))
             for _ in range(int(secs / 0.004)):
+                if self.is_arm["h"]:
+                    d.ctrl[self.act["h_weapon"]] = self.arm_hold_u("h", d)
                 T.step(m, d, self.tires, n)
                 if d.time >= skip:
                     R = d.xmat[self.hid].reshape(3, 3)
@@ -183,6 +190,8 @@ class Sim:
         n = max(1, int(round(0.004 / m.opt.timestep)))
         ts, vs = [], []
         while d.qpos[self.h_qadr] < ARENA_HALF - 0.7 and d.time < 3.0:
+            if self.is_arm["h"]:
+                d.ctrl[self.act["h_weapon"]] = self.arm_hold_u("h", d)
             T.step(m, d, self.tires, n)
             R = d.xmat[self.hid].reshape(3, 3)
             v = d.qvel[self.h_vadr:self.h_vadr + 3]
@@ -467,6 +476,40 @@ class Sim:
     def set_pad(self, slot: str, left: float, right: float):
         self.pad[slot] = (max(-1.0, min(1.0, float(left))), max(-1.0, min(1.0, float(right))), time.monotonic())
 
+    def set_pad_arm(self, slot: str, w: float):
+        """RC weapon channel on an arm robot: a centred stick, 0..1 -> arm throttle -1..1 (back..forward)."""
+        self.arm_pad[slot] = (max(-1.0, min(1.0, 2.0 * float(w) - 1.0)), time.monotonic())
+
+    # ------------------------------------------------------------------ arm weapons
+    ARM_HOLD_KP = 0.5        # idle hold: throttle per rad of arm angle away from upright (capped at armHold)
+
+    def arm_hold_u(self, sl: str, d=None) -> float:
+        """Idle arm throttle: a small proportional hold that keeps the arms upright (Aaron: hold, don't flop),
+        standing in for the driver nudging the stick. Off while that robot is upside down, and while the arm is
+        round under the robot (past 180 deg): there the arms just coast."""
+        d = d if d is not None else self.data
+        if getattr(self, "inverted", {}).get(sl):
+            return 0.0
+        q = float(d.qpos[self.wqadr[sl]])
+        if q > math.pi:          # swung round under the robot: pulling it back would lever the robot over, so coast
+            return 0.0
+        cap = self.P["armHold"]
+        return max(-cap, min(cap, -self.ARM_HOLD_KP * q))
+
+    def arm_command(self, sl: str) -> float | None:
+        """Swing throttle from the RC stick or held keys, None when idle. Keys: Q / E swing the robot you drive
+        back / forward (our robot when you drive neither); , / . always swing the opponent's arm. Throttle = that
+        robot's weapon-power slider. Manual only: the AI never swings it (Aaron)."""
+        p = self.arm_pad.get(sl)
+        if p is not None and time.monotonic() - p[1] <= self.PAD_TIMEOUT and abs(p[0]) > 0.05:
+            return p[0]
+        qe = "h" if self.P["mode"] == "manual" else ("o" if self.P["opp"] == "keyboard" else "h")
+        fwd = (sl == qe and "e" in self.keys) or (sl == "o" and "." in self.keys)
+        back = (sl == qe and "q" in self.keys) or (sl == "o" and "," in self.keys)
+        if fwd == back:
+            return None
+        return self.P[f"{sl}Wpn"] * (1.0 if fwd else -1.0)
+
     def pad_command(self, slot: str):
         """(left, right) from a controller on this slot, (0, 0) if it went quiet, None if there is none."""
         p = self.pad.get(slot)
@@ -488,6 +531,10 @@ class Sim:
         d.ctrl[a["o_drive_l"]], d.ctrl[a["o_drive_r"]] = self.opp_cmd
         d.ctrl[a["h_weapon"]] = M.weapon_u(self.hspec, self.P["hWpn"])
         d.ctrl[a["o_weapon"]] = M.weapon_u(self.ospec, self.P["oWpn"]) if M.has_weapon(self.ospec) else 0.0
+        for sl in ("h", "o"):
+            if self.is_arm[sl]:
+                u = self.arm_command(sl)
+                d.ctrl[a[f"{sl}_weapon"]] = self.arm_hold_u(sl) if u is None else u
         for sl, spec in (("h", self.hspec), ("o", self.ospec)):
             d.ctrl[a[f"{sl}_flywheel"]] = M.weapon_u(spec, self.P[f"{sl}Fly"], "flywheel") if M.has_flywheel(spec) else 0.0
 
@@ -556,9 +603,11 @@ class Sim:
         return {
             "t": self.t, "roundT": self.t - self.round_start, "near": self.near,
             "H": {k: H[k] for k in ("x", "y", "th", "up", "roll")} | {"v": H["v"] / C.PXFT, "w": H["w"] / DEG, "rpm": H["wpn"] * rpm, "lift": H["z"] * 1000,
-                                                                     "flyRpm": H["fly"] * rpm if M.has_flywheel(self.hspec) else None, "cancel": self.gyro_cancel("h", H)},
+                                                                     "flyRpm": H["fly"] * rpm if M.has_flywheel(self.hspec) else None, "cancel": self.gyro_cancel("h", H),
+                                                                     "arm": math.degrees(float(self.data.qpos[self.wqadr["h"]])) if self.is_arm["h"] else None},
             "O": {k: O[k] for k in ("x", "y", "th", "up", "roll")} | {"v": O["v"] / C.PXFT, "w": O["w"] / DEG, "rpm": O["wpn"] * rpm, "lift": O["z"] * 1000,
-                                                                     "flyRpm": O["fly"] * rpm if M.has_flywheel(self.ospec) else None, "cancel": self.gyro_cancel("o", O)},
+                                                                     "flyRpm": O["fly"] * rpm if M.has_flywheel(self.ospec) else None, "cancel": self.gyro_cancel("o", O),
+                                                                     "arm": math.degrees(float(self.data.qpos[self.wqadr["o"]])) if self.is_arm["o"] else None},
             "bots": self.bots, "dbg": dict(r.dbg), "state": r.state, "cmd": self.cmd, "mode": self.P["mode"],
             "inv": {"h": self.inverted["h"] and self.P["mode"] != "manual" and bool(self.P["invertDrive"]),
                     "o": self.inverted["o"] and self.P["opp"] != "keyboard"},
@@ -578,5 +627,6 @@ class Sim:
         w = spec.get("weapon", {})
         return {"camOff": cam, "foot": [spec["footprint"]["x"][0], spec["footprint"]["x"][1], hw],
                 "wedge": bool(spec["collision"]["wedge_hulls"]), "name": spec["name"], "outline": M.outline(spec),
-                "weapon": None if not M.has_weapon(spec) else {"x": w["axle"][0], "r": w["tip_r"], "hw": w["half_width"]},
+                "weapon": None if not M.has_weapon(spec) else {"x": w["axle"][0], "r": w["tip_r"], "hw": w["half_width"],
+                                                               "type": w["type"], "sign": w.get("sign_y")},
                 "wheels": [[wh["pos"][0], wh["pos"][1], wh["radius"], wh["half_width"]] for wh in spec["wheels"]]}

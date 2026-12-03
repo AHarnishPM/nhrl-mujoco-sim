@@ -97,6 +97,12 @@ def has_weapon(spec) -> bool:
     return spec.get("weapon", {}).get("type", "none") != "none"
 
 
+def is_arm(spec) -> bool:
+    """A swinging arm weapon (Mommy Issues): a geared brushless motor on a bidirectional ESC turns a hinge with
+    limited travel. Its control is a signed throttle (-1..1: back..forward), not a spin speed."""
+    return spec.get("weapon", {}).get("type") == "arm"
+
+
 def has_flywheel(spec) -> bool:
     """A counter-rotating anti-gyro flywheel (Beater B. Barker): its own motor, ESC and throttle."""
     return bool(spec.get("flywheel"))
@@ -151,8 +157,8 @@ def drive_prms(ph):
     return motor_affine(ph["BattV"], ph["DriveKv"], ph["DriveR"], ph["DriveGear"], ph["DriveEff"], ph["DriveIlim"])
 
 
-def _spinner_prms(ph, pre):
-    gain, slope, lim = motor_affine(ph["BattV"], ph[pre + "Kv"], ph[pre + "R"], ph[pre + "Ratio"], 1.0, ph[pre + "Ilim"])
+def _spinner_prms(ph, pre, eff=1.0):
+    gain, slope, lim = motor_affine(ph["BattV"], ph[pre + "Kv"], ph[pre + "R"], ph[pre + "Ratio"], eff, ph[pre + "Ilim"])
     loss = ph[pre + "Drag"] / 100.0
     return gain, slope, lim, slope * loss / max(1e-6, 1 - loss)
 
@@ -160,7 +166,7 @@ def _spinner_prms(ph, pre):
 def weapon_prms(ph, spec):
     if not has_weapon(spec):
         return 0.0, 0.0, 0.0, 1e-6
-    return _spinner_prms(ph, "Wpn")
+    return _spinner_prms(ph, "Wpn", spec["weapon"].get("eff", 1.0))     # eff: gearbox (arm weapons)
 
 
 def flywheel_prms(ph, spec):
@@ -186,8 +192,8 @@ def weapon_u(spec, throttle, part="weapon"):
 
 
 def weapon_steady_omega(ph, spec, throttle):
-    """Steady weapon speed: motor torque min(gain*u - slope*w, ESC limit) balances drag*w."""
-    if not has_weapon(spec):
+    """Steady weapon speed: motor torque min(gain*u - slope*w, ESC limit) balances drag*w. Arms don't spin up: 0."""
+    if not has_weapon(spec) or is_arm(spec):
         return 0.0
     gain, slope, lim, drag = weapon_prms(ph, spec)
     return min(gain * weapon_u(spec, throttle) / (slope + drag), lim / max(drag, 1e-12))
@@ -207,6 +213,11 @@ def _axial(sec):
 
 def weapon_inertia_axial(spec) -> float:
     return _axial(spec["weapon"]) if has_weapon(spec) else 1e-9
+
+
+def arm_armature(spec, ratio) -> float:
+    """Motor rotor inertia seen at the arm through its gearbox (rotor_inertia x ratio^2), as joint armature."""
+    return spec["weapon"].get("rotor_inertia", 0.0) * ratio * ratio if is_arm(spec) else 1.5e-5
 
 
 def flywheel_inertia_axial(spec) -> float:
@@ -302,6 +313,9 @@ def _robot_xml(p, name, spec, ph, pos, yaw, rgba, wcol, P):
             top = b["pos"][2] + b["size"][2] + 0.002
             geoms.append(f'<geom type="box" size="{b["size"][0] * 0.3} {b["size"][1] * 0.12} 0.002" pos="{b["size"][0] * 0.55} 0 {top}" '
                          f'contype="0" conaffinity="0" group="1" rgba="1 1 1 1"/>')
+    for s in spec.get("sliders", []):     # floor sliders (Mommy Issues' domes): friction from tires.py ("sliderMu")
+        geoms.append(f'<geom name="{p}_s_{s["name"]}" type="sphere" size="{s["radius"]}" pos="{s["pos"][0]} {s["pos"][1]} {s["pos"][2]}" '
+                     f'group="3" rgba="0 0 0 0" friction="{bmu} 0.005 0.0001"/>')
     for kind, hulls in (("body", c["body_hulls"]), ("wedge", c["wedge_hulls"])):
         for h in hulls:
             geoms.append(f'<geom name="{p}_c_{kind}_{h}" type="mesh" mesh="{_mesh_name(spec, h + ".stl")}" group="3" rgba="0 0 0 0" '
@@ -326,14 +340,17 @@ def _robot_xml(p, name, spec, ph, pos, yaw, rgba, wcol, P):
         wg, ws, wl, wd = weapon_prms(ph, spec)
         I = W["inertia"]
         wfull = f"{I[0][0]:.6g} {I[1][1]:.6g} {I[2][2]:.6g} {I[0][1]:.6g} {I[0][2]:.6g} {I[1][2]:.6g}"
-        wmask = 5 if P["wpnFloor"] else 1                 # bit 1: robots/walls, bit 4: floor
+        wmask = 5 if P["wpnFloor"] or is_arm(spec) else 1    # bit 1: robots/walls, bit 4: floor (arms always meet the floor)
         wgeoms = "".join(f'<geom name="{p}_c_weapon_{h}" type="mesh" mesh="{_mesh_name(spec, h + ".stl")}" group="3" rgba="0 0 0 0" '
                          f'friction="0.4 0.005 0.0001" contype="{wmask}" conaffinity="{wmask}"/>' for h in W.get("hulls", []))
         wgeoms += _visual_geoms(spec, W, wcol)
         a = W["axis"]
+        lim = ""
+        if is_arm(spec) and W.get("range"):        # hard stops (the arm meets its own chassis, which MuJoCo doesn't collide)
+            lim = f' limited="true" range="{math.radians(W["range"][0]):.5f} {math.radians(W["range"][1]):.5f}"'
         weapon = f"""
       <body name="{p}_wpn" pos="{W['axle'][0]} {W['axle'][1]} {W['axle'][2]}">
-        <joint name="{p}_wpn_j" type="hinge" axis="{a[0]} {a[1]} {a[2]}" armature="1.5e-5" damping="{wd:.6g}"/>
+        <joint name="{p}_wpn_j" type="hinge" axis="{a[0]} {a[1]} {a[2]}" armature="{arm_armature(spec, ph['WpnRatio']):.6g}" damping="{wd:.6g}"{lim}/>
         <inertial pos="0 0 0" mass="{W['mass']}" fullinertia="{wfull}"/>
         {wgeoms}
       </body>"""
@@ -381,7 +398,7 @@ def _robot_xml(p, name, spec, ph, pos, yaw, rgba, wcol, P):
     acts = [f'<general name="{p}_drive_{s}" joint="{p}_{driven[s]}_j" ctrllimited="true" ctrlrange="-1 1" gaintype="fixed" '
             f'gainprm="{dg:.6g}" biastype="affine" biasprm="0 0 {-ds:.6g}" forcelimited="true" forcerange="{-dl:.6g} {dl:.6g}"/>'
             for s in ("l", "r")]
-    acts.append(f'<general name="{p}_weapon" joint="{p}_wpn_j" ctrllimited="true" ctrlrange="0 1" gaintype="fixed" '
+    acts.append(f'<general name="{p}_weapon" joint="{p}_wpn_j" ctrllimited="true" ctrlrange="{"-1" if is_arm(spec) else "0"} 1" gaintype="fixed" '
                 f'gainprm="{wg:.6g}" biastype="affine" biasprm="0 0 {-ws:.6g}" forcelimited="true" forcerange="{-max(wl, 1e-6):.6g} {max(wl, 1e-6):.6g}"/>')
     fg, fs, fl, _ = flywheel_prms(ph, spec)
     acts.append(f'<general name="{p}_flywheel" joint="{p}_fly_j" ctrllimited="true" ctrlrange="0 1" gaintype="fixed" '
@@ -408,6 +425,7 @@ def build_xml(P: dict) -> str:
     eqs = "".join(he + oe)
     # tires meet the floor through normal-only pairs; tires.py adds their friction (no MuJoCo sliding chatter)
     pairs = "".join(f'<pair geom1="floor" geom2="{p}_t_{w["name"]}" condim="1"/>' for p, sp in (("h", hs), ("o", os_)) for w in sp["wheels"])
+    pairs += "".join(f'<pair geom1="floor" geom2="{p}_s_{s["name"]}" condim="1"/>' for p, sp in (("h", hs), ("o", os_)) for s in sp.get("sliders", []))
     return f"""<mujoco model="nhrl_{P['arena']}_{P['hType']}_vs_{P['oType']}">
   <compiler angle="radian"/>
   <option timestep="{P['dtFar'] / 1000:.6g}" integrator="implicit" gravity="0 0 -9.81"/>

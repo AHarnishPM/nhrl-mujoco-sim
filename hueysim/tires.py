@@ -22,6 +22,9 @@ mj_step this applies, per tire, a regularised Coulomb force opposing the contact
     sliding keeps most of the grip. All estimates, not measurements.
 The force is applied with a one-step lag (0.1-0.2 ms) through xfrc_applied on the wheel body.
 
+Floor sliders (robot.json "sliders": Mommy Issues' front domes) are the same idea without a wheel: a sphere on
+the chassis meets the floor through a normal-only pair, and this applies F = -N * sliderMu * v / sqrt(v^2 + creep^2)
+against the contact point's sliding velocity, on the chassis body.
 """
 import math
 
@@ -51,6 +54,13 @@ class Tires:
             self.cleat.append(w.get("tread", "rubber") == "cleat")
         self.tg = tg
         self.wb_arr = np.array(self.wbody)
+        # floor sliders: sphere geoms on the chassis ("{p}_s_<name>")
+        self.sg = [g for g, n in enumerate(names) if n[1:4] == "_s_"]
+        self.is_slider = np.zeros(m.ngeom, bool)
+        self.is_slider[self.sg] = True
+        self.sroot = {g: int(m.body_rootid[m.geom_bodyid[g]]) for g in self.sg}
+        self.svadr = {g: int(free[self.sroot[g]]) for g in self.sg}
+        self.sb_arr = np.array(sorted(set(self.sroot.values())), dtype=int)
         # inverse effective mass at each contact patch, along the rolling and axle directions (spawn pose)
         d = mujoco.MjData(m)
         mujoco.mj_forward(m, d)
@@ -67,6 +77,18 @@ class Tires:
                 mujoco.mj_solveM(m, d, x, Je)
                 mi.append(float(Je @ x.T))
             self.minv.append(mi)
+        self.sminv = {}                     # sliders: inverse effective mass at the dome bottom (mean of x / y)
+        for g in self.sg:
+            r = self.sroot[g]
+            p = d.geom_xpos[g] - np.array([0.0, 0.0, m.geom_size[g][0]])
+            mujoco.mj_jac(m, d, jp, jr, p, r)
+            mi = []
+            for e in (np.array([1.0, 0, 0]), np.array([0, 1.0, 0])):
+                Je = (e @ jp).reshape(1, -1)
+                x = np.zeros_like(Je)
+                mujoco.mj_solveM(m, d, x, Je)
+                mi.append(float(Je @ x.T))
+            self.sminv[g] = sum(mi) / 2
         self.set_params(P)
 
     def set_params(self, P: dict):
@@ -78,11 +100,14 @@ class Tires:
         self.cleat_slide_lat = float(P.get("cleatSlideLat", 0.85))
         self.cleat_break_v = float(P.get("cleatBreakV", 0.03))
         self.cleat_break_slip = float(P.get("cleatBreakSlip", 0.15))
+        self.slider_mu = float(P.get("sliderMu", 0.25))
 
     def update(self, d, dt: float):
         """Set the tire friction forces for the next step from this step's contacts."""
         xf = d.xfrc_applied
         n = d.ncon
+        if self.sg:
+            self._sliders(d, dt, n)
         if n == 0:
             xf[self.wb_arr] = 0.0
             return
@@ -164,6 +189,35 @@ class Tires:
                 dx, dy, dz = px - ci[0], py - ci[1], pz - ci[2]
                 out[k] = [Fx, Fy, 0.0, -dz * Fy, dz * Fx, dx * Fy - dy * Fx]
         xf[self.wb_arr] = out
+
+
+    def _sliders(self, d, dt: float, n: int):
+        """Coulomb friction for the floor sliders, on their chassis (same lag and backward-Euler as the tires)."""
+        out = {r: np.zeros(6) for r in self.sb_arr.tolist()}
+        if n:
+            C = d.contact
+            geom = C.geom[:n]
+            sel = np.flatnonzero((geom[:, 0] == self.floor) & self.is_slider[geom[:, 1]])
+            for i in sel.tolist():
+                g = int(geom[i, 1])
+                N = float(d.efc_force[C.efc_address[i]])
+                if N <= 0.0:
+                    continue
+                r, va = self.sroot[g], self.svadr[g]
+                R = d.xmat[r].reshape(3, 3)
+                v6 = d.qvel[va:va + 6]
+                w = R @ v6[3:6]
+                p = C.pos[i]
+                v = v6[:3] + np.cross(w, p - d.xpos[r])
+                vx, vy = float(v[0]), float(v[1])
+                c = N * self.slider_mu / math.sqrt(vx * vx + vy * vy + self.creep * self.creep)
+                k = 1.0 / (1.0 + 2.0 * c * dt * self.sminv[g] * len(self.sg))
+                F = np.array([-c * vx * k, -c * vy * k, 0.0])
+                o = out[r]
+                o[:3] += F
+                o[3:] += np.cross(p - d.xipos[r], F)
+        for r, o in out.items():
+            d.xfrc_applied[r] = o
 
 
 def step(m, d, tires, nstep: int = 1):

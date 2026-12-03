@@ -1,0 +1,297 @@
+{
+ "name": "Mommy Issues (CRC, 3 lb arm bot)",
+ "class": "3lb",
+ "mesh_dir": "../../meshes/mommy_issues",
+ "visual_parts": [
+  {
+   "mesh": "mommy_body_black.stl",
+   "rgba": [
+    0.04,
+    0.04,
+    0.04,
+    1
+   ]
+  },
+  {
+   "mesh": "mommy_body_copper.stl",
+   "rgba": [
+    0.8,
+    0.47,
+    0.37,
+    1
+   ]
+  },
+  {
+   "mesh": "mommy_body_dark.stl",
+   "rgba": [
+    0.25,
+    0.25,
+    0.26,
+    1
+   ]
+  },
+  {
+   "mesh": "mommy_body_front.stl",
+   "rgba": [
+    0.62,
+    0.62,
+    0.64,
+    1
+   ]
+  },
+  {
+   "mesh": "mommy_body_gold.stl",
+   "rgba": [
+    0.72,
+    0.56,
+    0.1,
+    1
+   ]
+  },
+  {
+   "mesh": "mommy_body_metal.stl",
+   "rgba": [
+    0.78,
+    0.79,
+    0.8,
+    1
+   ]
+  },
+  {
+   "mesh": "mommy_body_red.stl",
+   "rgba": [
+    0.67,
+    0.2,
+    0.17,
+    1
+   ]
+  },
+  {
+   "mesh": "mommy_body_slider.stl",
+   "rgba": [
+    0.9,
+    0.9,
+    0.9,
+    1
+   ]
+  },
+  {
+   "mesh": "mommy_body_top.stl",
+   "rgba": [
+    0.13,
+    0.13,
+    0.13,
+    1
+   ]
+  }
+ ],
+ "team_markers": [
+  [
+   -0.012,
+   0.045,
+   0.0674
+  ],
+  [
+   -0.012,
+   -0.045,
+   0.0674
+  ]
+ ],
+ "team_marker_r": 0.012,
+ "collision": {
+  "body_hulls": [
+   "col_box"
+  ],
+  "wedge_hulls": [],
+  "body_boxes": []
+ },
+ "sliders": [
+  {
+   "name": "l",
+   "pos": [
+    0.07743,
+    0.05068,
+    0.01258
+   ],
+   "radius": 0.0127
+  },
+  {
+   "name": "r",
+   "pos": [
+    0.07743,
+    -0.05069,
+    0.01257
+   ],
+   "radius": 0.01269
+  }
+ ],
+ "slider_notes": "Two 1 in printed domes under the front ride on the floor (Component4 in the CAD). Contact = a sphere at the dome; friction from the 'sliderMu' slider (PLA/UHMW on painted plywood, estimate). Their bottoms are level with the wheel bottoms in the CAD (-0.12, -0.12 mm).",
+ "footprint": {
+  "x": [
+   -0.0404,
+   0.1018
+  ],
+  "half_width": 0.1088
+ },
+ "mass_lb": 4.4014,
+ "mass_notes": "As designed (Aaron): BOM total 4.40 lb, over the 3 lb class. The 1/4 in 6061 box is 1117 g by CAD volume (BOM: 2.63 lb of plate). Receiver 15 g, slider domes and bearings are estimates; 41 g left of the BOM total (wiring, screws) is a lump in the middle of the box.",
+ "chassis_com_cad": [
+  0.03022,
+  0.00025,
+  0.0381
+ ],
+ "chassis_inertia_full": [
+  0.004440065381032689,
+  0.0035144716523730886,
+  0.006846170932052481,
+  -2.507842737585406e-05,
+  3.349030669262399e-05,
+  6.645436377269226e-05
+ ],
+ "chassis_mass_nominal": 1.7604,
+ "chassis_inertia_box": [
+  0.142,
+  0.165,
+  0.053
+ ],
+ "extra_masses": [],
+ "wheels": [
+  {
+   "name": "wl",
+   "side": "l",
+   "driven": true,
+   "pos": [
+    0.0,
+    0.06806,
+    0.02539
+   ],
+   "radius": 0.02539,
+   "half_width": 0.00635,
+   "mass": 0.0176,
+   "visual_parts": [
+    {
+     "mesh": "mommy_wl_wheel.stl",
+     "rgba": [
+      0.72,
+      0.72,
+      0.73,
+      1
+     ]
+    }
+   ]
+  },
+  {
+   "name": "wr",
+   "side": "r",
+   "driven": true,
+   "pos": [
+    0.0,
+    -0.06806,
+    0.02539
+   ],
+   "radius": 0.02539,
+   "half_width": 0.00635,
+   "mass": 0.0176,
+   "visual_parts": [
+    {
+     "mesh": "mommy_wr_wheel.stl",
+     "rgba": [
+      0.72,
+      0.72,
+      0.73,
+      1
+     ]
+    }
+   ]
+  }
+ ],
+ "coupling": "Two-wheel drive (rear), one motor per wheel; the front rides on two sliders.",
+ "drive": {
+  "kv": 2300,
+  "gear": 23.0,
+  "R": 0.14,
+  "eff": 0.85,
+  "ilim": 30,
+  "battV": 11.5,
+  "tireMu": 0.9,
+  "notes": "Racerstar 2300 kv (2204 size; Rm ~0.10 ohm, estimate) per wheel; R adds the 3S pack, ESC and wiring. ASSUMED 23:1 gearbox: the CAD draws the wheel straight on the motor bell, which would be ~70 m/s no-load. 80 A bidirectional car ESCs have no current limit: ilim 30 A stands for the 3S 2200 mAh 25C pack (55 A) shared by three motors. Turnigy nano-tech 3S at 11.5 V under load. BaneBots T40 tread, tireMu 0.9 is a guess."
+ },
+ "weapon": {
+  "type": "arm",
+  "axle": [
+   0.08112,
+   0.00031,
+   0.0505
+  ],
+  "axis": [
+   0,
+   1,
+   0
+  ],
+  "mass": 0.2009,
+  "inertia": [
+   [
+    0.0019492794253704844,
+    -1.490014104175526e-07,
+    7.084251779198545e-07
+   ],
+   [
+    -1.490014104175526e-07,
+    0.00042328307316993516,
+    1.2743896224521878e-06
+   ],
+   [
+    7.084251779198545e-07,
+    1.2743896224521878e-06,
+    0.0015297552114631476
+   ]
+  ],
+  "tip_r": 0.0898,
+  "half_width": 0.1088,
+  "sign_y": [
+   0.0604,
+   0.106
+  ],
+  "range": [
+   -71.5,
+   233.8
+  ],
+  "hulls": [
+   "col_arm_sign_l",
+   "col_arm_post_l",
+   "col_arm_elbow_l",
+   "col_arm_sign_r",
+   "col_arm_post_r",
+   "col_arm_elbow_r"
+  ],
+  "visual_parts": [
+   {
+    "mesh": "mommy_weapon_gold.stl",
+    "rgba": [
+     0.72,
+     0.56,
+     0.1,
+     1
+    ]
+   },
+   {
+    "mesh": "mommy_weapon_metal.stl",
+    "rgba": [
+     0.78,
+     0.79,
+     0.8,
+     1
+    ]
+   }
+  ],
+  "kv": 1100,
+  "R": 0.1,
+  "ilim": 40,
+  "ratio": 25.0,
+  "eff": 0.85,
+  "drag": 10,
+  "rotor_inertia": 3.5e-06,
+  "com_lever": 0.0319,
+  "notes": "Arm weapon: 1/4 in steel axle through two flanged bearings, aluminium elbows + posts, signs on top. Swung by a PropDrive v2 2826-1100kv (Rm ~0.06 ohm, estimate; R adds pack/ESC/wiring) on a bidirectional 80 A ESC through a 25:1 gearbox (Aaron; not in the CAD). ilim 40 A (pack-limited, estimate). The rotor's inertia x ratio^2 is joint armature. Control (Aaron): throttle, -100..100 %, from keys / RC stick; idle = a small hold throttle that keeps the arms upright. Range: back to where the signs land on the top plate, forward to the floor (or round under the robot when it is lifted). Arm mass from the BOM bar stock + axle, spread over the CAD shapes."
+ }
+}

@@ -30,6 +30,9 @@ you change robot or arena, because relaunching it in the same process crashes on
 | **PVP**: Our logic = Manual and Opponent driver = You | WASD, Left Shift, Q / E weapon, Z / C flywheel | arrows, Right Shift, `,` / `.` weapon, `[` / `]` flywheel |
 | Our logic = Manual, scripted opponent | arrows / WASD, Shift, Q / E, Z / C | script |
 
+On an **arm robot** (Mommy Issues) the weapon keys are held instead of tapped: E / Q (or `.` / `,`)
+swing the arm forward / back while held (see [Mommy Issues](#mommy-issues)).
+
 The flywheel keys only matter for robots with an anti-gyro flywheel (Beater). Each robot has its
 own **flywheel power** slider next to its weapon power (default 75%, what the team ran), and the
 HUD shows the flywheel rpm and how much of the weapon's gyro it cancels right now.
@@ -95,6 +98,7 @@ into that robot's own physics sliders, and the model rebuilds right away.
 | `apollo` | Apollo (Kinetic, 12 lb vertical spinner), fork config | from the CAD + BOM + Fall 2025 / Spring 2026 reports, see below |
 | `benny` | Benny R. Johm (Kinetic, 12 lb hub-motor drum), big-wedge config | from the STEP (with CAD colours) + Fall 2024 – Spring 2026 reports, see below |
 | `beater` | Beater B. Barker (Kinetic, 14.1 lb beater bar with an anti-gyro flywheel), medium-wedge config | from the STEP + BOM + Fall 2023 / Spring 2024 reports, see below |
+| `mommy_issues` | Mommy Issues (CRC "for fun" 3 lb arm bot, 4.4 lb as designed): two rear wheels, front sliders, swinging sign arms | from the STEP + base-kit BOM; drive gearing and several motor numbers guessed, see below |
 
 Each robot is a folder with a `robot.json` (geometry, wheels, drive and weapon specs) and
 optional meshes. Name collision meshes `col_*` and list them as `body_hulls`, `wedge_hulls`
@@ -229,6 +233,39 @@ Behaviour the sim produces:
 - The hard-reverse line in `characterize_robot.py` hits the far wall (a test artifact, as with
   the other 12 lb robots).
 
+## Mommy Issues
+
+A 3 lb robot the team designed for fun. It's an aluminium box with a face cut into its front plate,
+two drive wheels at the back and two printed domes that slide on the floor at the front. The weapon
+is an **arm**: a ¼" steel axle near the front carries two posts with signs on top, swung by a geared
+brushless motor. Built by `tools/robot_import/build_mommy.py` from the Fusion STEP and the team's
+"Group 2 Base Kit" BOM. The CAD is incomplete, so several numbers are guesses (marked below).
+
+| Piece | Value | Source |
+| --- | --- | --- |
+| Mass | **4.40 lb** as designed (over the 3 lb class: Aaron's choice; the mass slider can change it). The ¼" 6061 box is 1117 g by CAD volume (BOM: 2.63 lb of plate). 45% of the weight on the sliders, 55% on the wheels | BOM, CAD |
+| Drive | Racerstar 2300 kv (2204) per rear wheel, BaneBots T40 cut to 2" × ½", 3S 2200 mAh at 11.5 V. **Assumed 23:1 gearbox**: the CAD draws the wheel straight on the motor bell, which would be ~70 m/s. R 0.14 Ω, ilim 30 A (pack-limited), μ 0.9: all estimates | BOM; gearing, R, μ guessed |
+| Sliders | Two 1" printed domes, modelled as spheres. Friction comes from the **Floor sliders μ** slider (0.25, estimate), using the same normal-only contact + Coulomb force as the tires | CAD |
+| Arm | 201 g (BOM bar stock + axle), COM 32 mm above the axle, I = 4.2e-4 kg·m² + 2.2e-3 reflected rotor. PropDrive 2826-1100kv through a **25:1 gearbox** (Aaron; not in the CAD), 80 A bidirectional ESC; R 0.10 Ω and ilim 40 A are estimates | BOM, CAD |
+| Arm travel | Back to −72° (the signs land on the top plate); forward to the floor (~124°), or right round under the robot to 234° when the robot is lifted | CAD |
+
+**Driving the arm** (Aaron's choices: throttle like the real ESC, held upright when idle, manual only):
+hold **E / Q** to swing the arm forward / back at the weapon-power throttle (opponent: `.` / `,`).
+When idle, a small hold throttle (**armHold**, 8%) keeps it upright. The hold switches off when
+the robot is upside down, and when the arm has swung round under the robot (past 180°), where
+pulling it back would lever the robot over. On an RC transmitter, map the weapon channel to a
+centred stick: down = back, centre = hold, up = forward. The AI never swings it.
+
+Behaviour the sim produces:
+
+- Top speed 9.7 ft/s, 1,700°/s spin in place. It wheelies up to ~24° nose-up on a full-throttle
+  launch: the COM is high and only 35 mm ahead of the wheel axle.
+- Swing at full throttle: 90° in 0.044 s, the signs at 4.3 m/s (~3 J including the motor rotor).
+  A tap of 60–100 ms slaps the arm forward and it is back upright in about half a second.
+- Holding the swing key pushes the arm into the floor and pole-vaults the nose up. At 100% the
+  robot goes over backwards. Upside down, a 50% forward swing self-rights it. Its wheels don't
+  reach the floor when it's inverted, so the arm is the only way back.
+
 ## What's modelled (and from where)
 
 | Piece | Model | Source |
@@ -338,11 +375,11 @@ hueysim/bench.py         headless scenario scoring (points/min), scenario sets p
 hueysim/tune.py          gain search (Optuna TPE), resumable, fresh-seed re-check, PN profiles
 presets/                 saved settings; presets/pn/<robot>_<arena>.json = PN profiles the panel auto-loads
 tuning_runs/             tuning logs (not in git)
-models/meshes/<robot>/   CAD-derived visual + collision meshes and derived inertias (bink, apollo, benny, beater)
+models/meshes/<robot>/   CAD-derived visual + collision meshes and derived inertias (bink, apollo, benny, beater, mommy_issues)
 models/meshes/huey_legacy/  the old Huey meshes
 models/textures/         generated floor textures (+ your logo.png)
 tools/make_floor.py      floor texture generator
-tools/robot_import/      CAD -> robot model scripts (build_apollo.py from STL, build_benny.py / build_beater.py from STEP)
+tools/robot_import/      CAD -> robot model scripts (build_apollo.py from STL, build_benny.py / build_beater.py / build_mommy.py from STEP)
 tools/dev/characterize_robot.py  physics sanity check for any robot
 docs/reports/            tuning and slider-effects reports
 docs/sources/            the team's design reports and BOMs the robot models come from

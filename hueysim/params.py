@@ -51,12 +51,13 @@ SPEC: list[dict] = [
                  ["advance", "Script: faces you + advances"], ["juke", "Script: faces you, jukes when you close in"],
                  ["jink", "Script: random jinks"], ["evade", "Script: sidestep evader (250 ms reaction)"], ["circle", "Script: orbit arena center"]]},
     {"sec": "Weapons"},
-    {"key": "hWpn", "type": "float", "label": "Our robot: weapon power (Q / E)", "min": 0, "max": 1, "step": 0.05, "default": 0.5},
-    {"key": "oWpn", "type": "float", "label": "Opponent: weapon power (Q / E, or , / . in PVP)", "min": 0, "max": 1, "step": 0.05, "default": 0.5},
+    {"key": "hWpn", "type": "float", "label": "Our robot: weapon power (Q / E); arm robots: swing throttle (hold E / Q to swing forward / back)", "min": 0, "max": 1, "step": 0.05, "default": 0.5},
+    {"key": "oWpn", "type": "float", "label": "Opponent: weapon power (Q / E, or , / . in PVP); arm robots: swing throttle (hold . / ,)", "min": 0, "max": 1, "step": 0.05, "default": 0.5},
     {"key": "hFly", "type": "float", "label": "Our robot: anti-gyro flywheel power (Z / C; flywheel robots only)", "min": 0, "max": 1, "step": 0.05, "default": 0.75},
     {"key": "oFly", "type": "float", "label": "Opponent: anti-gyro flywheel power (Z / C, or [ / ] in PVP)", "min": 0, "max": 1, "step": 0.05, "default": 0.75},
     {"key": "spunUp", "type": "bool", "label": "Start rounds with weapons already at speed", "default": True},
     {"key": "wpnFloor", "type": "bool", "label": "Weapon can strike the floor", "default": True, "apply": "reset"},
+    {"key": "armHold", "type": "float", "label": "Arm robots (Mommy Issues): idle hold throttle that keeps the arms upright (0 = let them flop)", "min": 0, "max": 0.3, "step": 0.01, "default": 0.08},
 
     {"sec": "Logic options & PID gains (current / intercept)"},
     {"key": "pnProfiles", "type": "bool", "label": "Load the PN profile for our robot + arena when either changes", "default": True},
@@ -117,6 +118,7 @@ SPEC: list[dict] = [
     {"key": "cleatSlideLong", "type": "float", "label": "Ti cleats: sliding μ along the rolling direction, wheelspin / lock-up (estimate)", "min": 0.1, "max": 2.5, "step": 0.05, "default": 1.1},
     {"key": "cleatSlideLat", "type": "float", "label": "Ti cleats: sliding μ sideways, teeth ploughing / scratching the wood (estimate)", "min": 0.1, "max": 2.0, "step": 0.05, "default": 0.85},
     {"key": "cleatBreakV", "type": "float", "label": "Ti cleats: slip speed where teeth tear out, parked (m/s)", "min": 0.005, "max": 0.5, "step": 0.005, "default": 0.03},
+    {"key": "sliderMu", "type": "float", "label": "Floor sliders μ (Mommy Issues' printed domes on painted plywood; estimate)", "min": 0.05, "max": 1.0, "step": 0.05, "default": 0.25},
     {"key": "cleatBreakSlip", "type": "float", "label": "Ti cleats: slip ratio / tan(slip angle) where teeth tear out, rolling", "min": 0.02, "max": 1.0, "step": 0.01, "default": 0.15},
 
     {"sec": "Physics step"},

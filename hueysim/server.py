@@ -214,7 +214,9 @@ def make_handler(runner: Runner):
                             if not c:
                                 continue
                             runner.sim.set_pad(slot, c.get("l", 0.0), c.get("r", 0.0))
-                            if c.get("w") is not None:
+                            if c.get("w") is not None and runner.sim.is_arm[slot]:   # arm: centred stick swings it
+                                runner.sim.set_pad_arm(slot, c["w"])
+                            elif c.get("w") is not None:
                                 runner.sim.P[slot + "Wpn"] = round(max(0.0, min(1.0, float(c["w"]))), 3)
                             if c.get("f") is not None:
                                 runner.sim.P[slot + "Fly"] = round(max(0.0, min(1.0, float(c["f"]))), 3)

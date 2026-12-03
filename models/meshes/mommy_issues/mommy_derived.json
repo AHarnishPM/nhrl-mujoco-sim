@@ -1,0 +1,36 @@
+{
+ "mass_g": {
+  "Components Assembled / ButtWheel v1(Mirror):1": 17.58,
+  "Components Assembled / Drive motor v1(Mirror):1 / Bottom(Mirror):1 / Bottom(Mirror):1": 7.37,
+  "Components Assembled / Drive motor v1(Mirror):1 / Bell(Mirror):1 / =>[0:1:1:30]": 10.34,
+  "Components Assembled / Drive motor v1(Mirror):1 / 2204(Mirror):1 / Stator(Mirror):1": 7.28,
+  "Components Assembled / BaseChassis:1 / =>[0:1:1:23] / =>[0:1:1:23]": 514.76,
+  "Components Assembled / BaseChassis:1 / 60355K151_Ball Bearing:2": 3.0,
+  "Components Assembled / BaseChassis:1 / 60355K151_Ball Bearing:1": 3.0,
+  "Components Assembled / BaseChassis:1 / Component4:1 / Component4:1": 11.47,
+  "Components Assembled / BaseChassis:1 / face:1 / face:1": 2.4,
+  "Components Assembled / BaseChassis:1 / Component1(Mirror):1 / Component1(Mirror):1": 119.94,
+  "Components Assembled / BaseChassis:1 / Component1:1 / Component1:1": 482.29,
+  "Components Assembled / ButtWheel:2": 17.58,
+  "Components Assembled / Battery (I made it out of copper because idk what material it is):1 / Battery (I made it out of copper because idk what material it is):1": 168.0,
+  "Components Assembled / Receiver:1 / Receiver:1": 15.0,
+  "Components Assembled / Weapon motor:2 / Weapon motor:2": 59.87,
+  "Components Assembled / Drive motor:1 / Bottom:1 / Bottom:1": 7.37,
+  "Components Assembled / Drive motor:1 / Bell:1 / =>[0:1:1:10]": 10.35,
+  "Components Assembled / Drive motor:1 / 2204:1 / Stator:1": 7.29,
+  "Components Assembled / Brushless ESC:4": 95.0,
+  "Components Assembled / Brushless ESC:3": 95.0,
+  "Components Assembled / Power Switch:1": 4.54,
+  "Components Assembled / Brushless ESC:1": 95.0
+ },
+ "arm_g": 200.94141991,
+ "chassis_g": 1760.3580592607243,
+ "total_g": 1996.4528878457243,
+ "not_in_cad_g": 41.08576962366806,
+ "slider_load_share": 0.4494342915464859,
+ "arm_range_deg": [
+  -71.5,
+  233.75
+ ],
+ "arm_floor_fwd_deg": 124.21610019399334
+}

@@ -92,7 +92,7 @@ hueysim/
   tune.py                   gain search (Optuna TPE default / random), resume from log, --validate-only, --profile
   web/index.html            control panel (2D canvas + three.js 3D view); web/vendor = three.js 0.170 (MIT)
 models/
-  robots/<id>/robot.json    bink, bink_noplow, box3, box12 (placeholder), apollo, benny, beater
+  robots/<id>/robot.json    bink, bink_noplow, box3, box12 (placeholder), apollo, benny, beater, mommy_issues
   meshes/bink/, meshes/apollo/, meshes/benny/, meshes/beater/   visual STLs + convex collision hulls (col_*.stl) + derived json
   meshes/huey_legacy/       old Huey meshes (unused)
   textures/nhrl_floor_{3lb,12lb}.png   floors rebuilt from real footage (section 9)
@@ -103,6 +103,7 @@ tools/
   robot_import/build_apollo.py     CAD STL -> Apollo model (picks parts by component id)
   robot_import/build_benny.py      CAD STEP -> Benny model (picks parts by CAD name, CAD colours): use this as the template
   robot_import/build_beater.py     CAD STEP -> Beater model (imports Benny's helpers; BOM masses; mirrors missing parts)
+  robot_import/build_mommy.py      CAD STEP -> Mommy Issues (arm weapon, floor sliders, paint by face normal from the render)
   floor_reconstruction/            homography/clean/render helpers used to make the floors
   make_floor.py                    procedural fallback floor
   dev/characterize_robot.py        physics sanity check for any robot id
@@ -193,12 +194,15 @@ INSTALL.md, README.md, requirements*.txt
     (default 1; Benny's front wheels are 27/37).
   - `drive`: `kv`, `gear`, `R`, `eff`, `ilim`, `battV`, `tireMu`.
   - `weapon`:
-    - `type` is `vertical` or `none`.
+    - `type` is `vertical`, `arm` (a swinging hinge: Mommy Issues, see section 6) or `none`. Arm-only:
+      `range` (deg), `rotor_inertia` (armature = it × ratio²), `eff` (gearbox), `sign_y` (2D drawing).
     - `axle` and `axis` are in the body frame. `[0,-1,0]` means the front of the blade goes up.
     - Mass properties: `mass`, `inertia` (3×3 about the axle), `tip_r`, `half_width`.
     - Geometry: `hulls` (in the weapon body frame, origin at the axle) and `mesh`.
     - Motor: `kv`, `R`, `ilim`, `ratio`, `drag`, and optionally `throttle_map`.
   - Optional `team_marker_r` (disc radius, default 0.022 m).
+  - Optional `sliders` (`[{name, pos, radius}]`, body frame: sphere centre): floor sliders, friction from
+    `sliderMu` via `tires.py`.
   - Optional `flywheel` (Beater): `axle`, `axis` (opposite the weapon's), `mass`, `inertia`,
     `visual_parts`, motor `kv`, `R`, `ilim`, `ratio`, `drag`, optional `throttle_map`. Visual only
     (no collision); its mass is taken out of the chassis like the weapon's.
@@ -431,6 +435,50 @@ INSTALL.md, README.md, requirements*.txt
 - **Other configs not built:** flat fork (± fork), small wedge fork, big wedge. Future ids
   `beater_fork`, `beater_bigwedge`, …
 
+### Mommy Issues (CRC, 3 lb "for fun" arm bot) — `mommy_issues`
+- **Sources:** Fusion STEP + USDZ (Dec 2026; the USDZ only adds the render's fabric/leather textures),
+  "Group 2 Base Kit BOM.xlsx" (its project line says "3lb Group 1 2022"), and the team's Fusion render
+  (conversation only). Aaron: the CAD is incomplete, so best guesses are expected.
+- **Build:** `python tools/robot_import/build_mommy.py "Mommy Issues.step"`. CAD frame: mm, x lateral
+  (+x = left), y up, z forward (the face plate is at +z). Body origin on the floor under the drive axle.
+- **Aaron's decisions:**
+  - Model it at the BOM's **4.40 lb**, as designed. The ¼" 6061 box is 1117 g by CAD volume.
+  - Arm drive is a **25:1 gearbox**. The CAD puts the 2826 25 mm off the axle with nothing between.
+  - Arm control is **throttle with hold-upright**.
+  - The arm is **manual only**: the AI never swings it.
+- **Guesses:**
+  - Drive gearbox 23:1. The CAD draws the 2204 straight on the wheel; direct drive would be ~70 m/s.
+  - Motor R values (drive 0.14 Ω, arm 0.10 Ω, both including pack, ESC and wiring); ilim 30 A drive /
+    40 A arm (pack-limited: the 80 A car ESCs don't limit current).
+  - Tire μ 0.9, slider μ 0.25, 2826 rotor inertia 3.5e-6 kg·m², receiver 15 g, PLA domes.
+- **Face:** the front plate's cut-outs carry a black inlay (`face:1`); the nose is a zero-thickness
+  black sliver in the CAD, drawn 0.25 mm proud to avoid z-fighting. Never decimate the shell or face.
+  Paint by face normal follows the render: red fabric sides/back, black fabric top, grey front, gold
+  front-corner trim, gold sign plates, silver posts. The signs' engraved symbols (sad face, heart and
+  arrow) are decals not in the STEP, so they're not drawn.
+- **Sliders:** robot.json `sliders` (sphere `pos`, `radius`) → `{p}_s_<name>` sphere geoms on the
+  chassis with a normal-only floor pair. `tires.py` applies Coulomb friction (`sliderMu`) on the chassis.
+- **Arm weapon** (`weapon.type: "arm"`, `model.is_arm`):
+  - Hinge about +y (positive = swing forward). `range` [−72°, 234°] in degrees: the back stop is where
+    the signs land on the top plate (MuJoCo doesn't collide a body with its parent). The floor stops it
+    in front, and it goes round under the robot only when the robot is lifted.
+  - Armature = `rotor_inertia` × ratio². Actuator ctrlrange −1..1, gearbox `eff` 0.85. The weapon
+    geoms always meet the floor.
+  - Control in `Sim.arm_command` / `arm_hold_u`. Held E/Q (`.`/`,` for the opponent) give ±the slot's
+    weapon-power throttle. An RC weapon channel on an arm robot is a centred stick (`set_pad_arm`:
+    w → 2w − 1).
+  - Idle: a P hold (0.5 throttle/rad, capped by **armHold**, default 0.08). It is off when inverted and
+    when the arm is past 180° (round under the robot): there, pulling it back through the floor levered
+    the robot over (first version did exactly that).
+  - Snapshot `H.arm` / `O.arm` (deg); the HUD shows "arm N°"; the 2D view draws the signs reaching
+    forward/back.
+- **Sim behaviour** (`characterize_robot.py mommy_issues`, which has an arm branch):
+  - 45% of the weight on the sliders. Top speed 9.7 ft/s; spin 1,700°/s.
+  - Wheelies to ~24° on a full-throttle launch.
+  - Full-throttle swing reaches 90° in 0.044 s at 4.3 m/s (≈3 J with the rotor). Held, it
+    pole-vaults the nose; at 100% it flips over backwards.
+  - Self-rights from inverted at 50% forward. Inverted, the wheels don't reach the floor.
+
 ### Adding a new robot (procedure that worked)
 1. **Ask for CAD:** **STEP preferred** (it keeps part names and colours; see Benny), **one file
    per config with all components visible**, plus the design report and BOM. A photo or render of
@@ -624,6 +672,8 @@ one-sided drive in the CAD. Aaron was exporting it from Fusion web.
   - **PVP** (Our logic = Manual and Opponent driver = You): ours = WASD, Left Shift, Q/E;
     opponent = arrows, Right Shift, `,`/`.`.
   - Flywheel: Z/C adjust the robot you drive (ours in Manual, else the opponent); `[`/`]` = opponent.
+  - Arm robots: Q/E and `,`/`.` are *held* to swing (the client sends them as keys instead of nudging);
+    Q/E go to the robot you drive, or ours when you drive neither.
   - Shift keys are sent as `shiftleft` / `shiftright` (from `e.code`).
 - **RC transmitters** (FS-i6X via USB / FS-SM100, X-Lite S/Pro as an OpenTX USB joystick):
   - Read in `index.html` with the browser Gamepad API (poll every 20 ms).
@@ -690,6 +740,9 @@ one-sided drive in the CAD. Aaron was exporting it from Fusion web.
   mechEs about drive-rate caps and how speed was measured. Match video could settle it.
 - **PN profiles were tuned on the old contact physics** (before `tires.py`). Benny's AI full-sends
   (no speed cap; speedExp 0.68): an AI max-drive-throttle slider + a retune were proposed.
+- **Mommy Issues:** the drive gearing (23:1) is assumed, and the drive/arm motor R, current limits,
+  tire and slider μ are guesses (section 6). Ask the team what gearbox the drive and arm actually use,
+  and whether it was ever built and weighed. The PN gains were tuned for Bink, not this.
 - **Box12** is a placeholder. Replace it with real 12 lb robots: Jörmungandr configs pending, and
   possibly an Apollo variant without the short forks (the team removed them at competition).
 - **12 lb tuning:** only Benny has a profile (section 7). Apollo and Beater 12 lb profiles are not

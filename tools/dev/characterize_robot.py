@@ -16,6 +16,8 @@ s = Sim({"arena": arena, "hType": rid, "oType": "box3", "opp": "still", "autoCal
 m, d = s.model, s.data
 A = M.ARENAS[arena]['half']
 FLY = M.has_flywheel(s.hspec)
+ARM = M.is_arm(s.hspec)        # swinging arm (Mommy Issues): idle = the panel's hold loop, else a fixed throttle
+arm_u = None
 def place(x, y, th=0.0, wpn=0.0, fly=0.0):
     mujoco.mj_resetData(m, d)
     d.qpos[s.h_qadr:s.h_qadr+7] = [x, y, 0.002, math.cos(th/2), 0, 0, math.sin(th/2)]
@@ -31,6 +33,8 @@ def run(secs, l=0.0, r=0.0, dt=0.0002, rec=None):
     out = []
     n = int(round(secs/dt))
     for k in range(n):
+        if ARM:
+            d.ctrl[s.act['h_weapon']] = s.arm_hold_u('h', d) if arm_u is None else arm_u
         T.step(m, d, s.tires)
         if rec and k % 20 == 0: out.append(rec())
     return out
@@ -55,15 +59,49 @@ for i in range(d.ncon):
     else: other += f6[0]
 tot = sum(F.values()) + other
 print(f"[{rid}] mass {sum(m.body_mass[b] for b in range(m.nbody) if m.body_rootid[b]==s.hid):.3f} kg; floor load: " + ", ".join(f"{k[4:]} {v/tot*100:.0f}%" for k, v in F.items()) + f", other {other/tot*100:.0f}%")
+# --- arm weapons: hold, swing speed / time, floor push, self-righting (then straight + spin with the arm held)
+if ARM:
+    W = s.hspec['weapon']; wq = s.wqadr['h']; rng = W.get('range', [-180, 180])
+    ang = lambda: math.degrees(float(d.qpos[wq]))
+    def arm_state():
+        x = state(); x['arm'] = ang(); x['aw'] = float(d.qvel[s.h_wdof]); return x
+    place(0, 0); run(0.6)
+    print(f"  arm held at {ang():+.2f} deg with throttle {s.arm_hold_u('h', d):+.4f} (armHold cap {s.P['armHold']:.2f}); "
+          f"armature {m.dof_armature[s.h_wdof]:.2e} kg m^2, range {rng[0]:.0f}..{rng[1]:.0f} deg")
+    for u in (0.25, 0.5, 1.0, -1.0):
+        place(0, 0); run(0.3)
+        arm_u = u
+        tr = run(0.6, rec=arm_state, dt=0.0001)
+        arm_u = None
+        tgt = 90.0 if u > 0 else rng[0] * 0.95
+        hit = next((x for x in tr if (x['arm'] >= tgt if u > 0 else x['arm'] <= tgt)), None)
+        stop = tr[-1]['arm']
+        msg = (f"90 deg in {hit['t'] - tr[0]['t']:.3f} s at {abs(hit['aw']):.1f} rad/s (sign tip {abs(hit['aw']) * W['tip_r']:.1f} m/s, "
+               f"KE {0.5 * (M.weapon_inertia_axial(s.hspec) + m.dof_armature[s.h_wdof]) * hit['aw'] ** 2:.2f} J incl. rotor)" if hit and u > 0 else
+               f"back stop in {hit['t'] - tr[0]['t']:.3f} s" if hit else "never got there")
+        print(f"  arm throttle {u:+.0%}: {msg}; ends at {stop:.0f} deg; robot pitch {min(x['pitch'] for x in tr):.1f}..{max(x['pitch'] for x in tr):.1f} deg, "
+              f"max lift {max(x['z'] for x in tr) * 1000:.0f} mm{'  FLIPPED' if any(abs(x['roll']) > 90 or abs(x['pitch']) > 80 for x in tr) else ''}")
+    for u in (1.0, -1.0, 0.5, -0.5):          # self-righting from upside down
+        mujoco.mj_resetData(m, d)
+        d.qpos[s.h_qadr:s.h_qadr + 7] = [0, 0, 0.075, 0, 1, 0, 0]
+        d.qpos[s.o_qadr:s.o_qadr + 7] = [A - 0.3, A - 0.3, 0.002, 1, 0, 0, 0]
+        mujoco.mj_forward(m, d); d.ctrl[:] = 0
+        arm_u = 0.0; run(0.8)
+        arm_u = u; tr = run(1.5, rec=arm_state)
+        arm_u = 0.0; tr += run(1.0, rec=arm_state)
+        arm_u = None
+        R = d.xmat[s.hid].reshape(3, 3)
+        print(f"  self-right from inverted, arm throttle {u:+.0%}: {'RIGHTED' if R[2, 2] > 0.5 else 'still inverted' if R[2, 2] < -0.5 else 'on its side/end'} "
+              f"(body up·z {R[2, 2]:+.2f}, arm {ang():.0f} deg)")
 # --- weapon steady speed and spin-up
 rpm = 60/(2*math.pi)
-for u in (0.5, 0.6, 0.8, 1.0):
+for u in (() if ARM else (0.5, 0.6, 0.8, 1.0)):
     place(0, 0); d.ctrl[s.act['h_weapon']] = M.weapon_u(s.hspec, u)
     tr = run(4.0, rec=lambda: (d.time, abs(float(d.qvel[s.h_wdof]))))
     wss = tr[-1][1]; t90 = next(t for t, w in tr if w > 0.9*wss)
     print(f"  weapon stick {u:.0%}: {wss*rpm:,.0f} rpm (tip {wss*s.hspec['weapon']['tip_r']*2.237:.0f} mph), 0->90% in {t90:.2f} s, "
           f"L={wss*M.weapon_inertia_axial(s.hspec):.2f} N m s")
-for stick in (0.5, 0.6, 0.7, 0.8):
+for stick in (() if ARM else (0.5, 0.6, 0.7, 0.8)):
     print(f"  stick {stick:.0%} -> drive {M.weapon_u(s.hspec, stick):.3f} -> {M.weapon_steady_omega(M.slot_phys(s.P,'h'), s.hspec, stick)*rpm:,.0f} rpm")
 # --- flywheel steady speed, spin-up and share of the weapon's angular momentum it cancels
 if FLY:
@@ -78,7 +116,7 @@ if FLY:
         print(f"  weapon {wu:.0%} ({ww*rpm:,.0f} rpm): cancels " + ", ".join(
             f"{If*M.flywheel_steady_omega(M.slot_phys(s.P, 'h'), s.hspec, fu)/(Iw*ww):.1%} at fly {fu:.0%}" for fu in (0.5, 0.75, 1.0)))
 # --- straight line (stop before the far wall)
-for u in (0.0, 0.82):
+for u in ((0.0,) if ARM else (0.0, 0.82)):
     place(-A+0.3, 0, 0.0, u)
     tr = []
     while d.qpos[s.h_qadr] < A - 1.2 and d.time < 3:
@@ -90,7 +128,7 @@ for u in (0.0, 0.82):
     tr = run(0.6, -1, -1, rec=state)
     print(f"     full-reverse from speed: pitch range {min(x['pitch'] for x in tr):.1f}..{max(x['pitch'] for x in tr):.1f} deg, max lift {max(x['z'] for x in tr)*1000:.0f} mm")
 # --- turning in place vs weapon power
-for u in (0.0, 0.3, 0.6, 0.82, 1.0):
+for u in ((0.0,) if ARM else (0.0, 0.3, 0.6, 0.82, 1.0)):
   for fly in ((0.0, 0.75) if FLY and u > 0 else (0.0,)):
     for turn in (1.0, 0.3):
         place(0, 0, 0, u, fly)
