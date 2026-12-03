@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import numpy as np
 
 from . import model as M
-from .params import RESET_KEYS, SPEC, coerce
+from .params import pn_profile, robot_scoring, RESET_KEYS, SPEC, coerce
 from .sim import Sim, new_stats
 
 WEB = pathlib.Path(__file__).resolve().parent / "web"
@@ -57,6 +57,14 @@ class Runner:
             if key in ("hType", "oType"):
                 changed = M.slot_defaults(self.sim.P[key], key[0])
                 self.sim.P.update(changed)
+            if key == "hType":                  # robots can carry their own scoring weights (Benny)
+                sc = robot_scoring(self.sim.P["hType"])
+                self.sim.P.update(sc)
+                changed.update(sc)
+            if key in ("hType", "arena") and self.sim.P.get("pnProfiles", True):
+                prof = pn_profile(self.sim.P["hType"], self.sim.P["arena"])
+                self.sim.P.update(prof)
+                changed.update(prof)
             return key in RESET_KEYS, changed
 
     # ---- 3D view

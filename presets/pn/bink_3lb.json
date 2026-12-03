@@ -1,0 +1,19 @@
+{
+ "_about": "PN + pointing gains for Bink in the 3 lb cage: the validated 'Tuned PN' set from docs/reports/bink_mujoco_tuning_report.md (weapons at 50%).",
+ "pnTurnKp": 0.0155,
+ "pnTurnKd": 0.0007,
+ "pnSpeedKp": 0.014,
+ "N": 0.1,
+ "trueForm": false,
+ "vmin": 2,
+ "alignFar": 0.33,
+ "rNear": 1.0,
+ "pnOff": 1.4,
+ "pnFull": 3.1,
+ "pnMax": 0.85,
+ "cutoff": 118,
+ "speedExp": 1.1,
+ "tp": 0.3,
+ "velWin": 110,
+ "latComp": 70
+}

@@ -19,8 +19,8 @@ import json
 import multiprocessing as mp
 import sys
 
-from .model import slot_defaults
-from .params import coerce
+from .model import competition_throttles, slot_defaults
+from .params import DEFAULTS, coerce, robot_scoring
 
 # (opponent robot, opponent behaviour)
 SCENARIOS = [
@@ -28,6 +28,12 @@ SCENARIOS = [
     ("bink_noplow", "turret"), ("bink_noplow", "juke"), ("bink_noplow", "jink"),
     ("box3", "still"), ("box3", "evade"), ("box3", "circle"),
 ]
+# Scenario sets by arena: the 12 lb set is every real 12 lb robot (incl. our own robot's twin) x every
+# scripted behaviour. Opponents run at their team's competition weapon settings (robot.json "competition").
+SCENARIO_SETS = {
+    "3lb": SCENARIOS,
+    "12lb": [(r, b) for r in ("apollo", "benny", "beater") for b in ("turret", "advance", "juke", "evade", "circle", "jink")],
+}
 
 
 def run_one(params: dict, scen: tuple, seed: int, secs: float, timeout: float) -> dict:
@@ -35,6 +41,8 @@ def run_one(params: dict, scen: tuple, seed: int, secs: float, timeout: float) -
     p = dict(params)
     p.update({"oType": scen[0], "opp": scen[1], "autoReset": True, "randomSpawn": True})
     p.update({k: v for k, v in slot_defaults(scen[0], "o").items() if k not in (params or {})})
+    p.update({k: v for k, v in competition_throttles(scen[0], "o").items() if k not in (params or {})})
+    p.update({k: v for k, v in robot_scoring(p.get("hType", DEFAULTS["hType"])).items() if k not in (params or {})})
     sim = Sim(p, seed=seed)
     mode = sim.P["mode"]
     timeouts, t_end = 0, sim.t + secs

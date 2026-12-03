@@ -493,6 +493,10 @@ def main(step):
         "chassis_inertia_box": [0.25, 0.36, 0.09],
         "extra_masses": [],
         "wheels": wheels_json,
+        "scoring": {"sEB": 0.5, "sTE": -0.4, "sWC": 0.0,
+                    "notes": "Aaron (Dec 2026): a drum wins by getting the wedge under the opponent (wedge->body 0.5); "
+                             "the big wedge is armour (their weapon->our wedge -0.4); clashes 0 because the sim has no "
+                             "impact physics and Benny's drum stores less energy than Apollo's or Beater's."},
         "coupling": f"HTD-5M-style belt per side: {BELT_TEETH[0]}T pulley on the driven rear wheel -> {BELT_TEETH[1]}T "
                     f"groove on the front hub, so the front wheel turns at {ratio:.3f}x the rear (its 50 mm cleat "
                     "tips then run ~8% slower than the 39.6 mm rear cleats: the real robot scrubs the same way)",
@@ -506,7 +510,7 @@ def main(step):
                    "inertia": [[float(Iw_b[r, c]) for c in range(3)] for r in range(3)],
                    "tip_r": round(tip_r, 4), "half_width": 0.09,
                    "hulls": hulls["weapon"], "visual_parts": wpn_vis,
-                   "kv": 890, "R": 0.034, "ilim": 120, "ratio": 1.0, "drag": 21.6,
+                   "kv": 890, "R": 0.034, "ilim": 120, "ratio": 1.0, "drag": 21.6, "competition": 0.65,
                    "throttle_map": [[0.0, 0.0], [0.5, 0.597], [1.0, 1.0]],
                    "throttle_map_notes": "Values are motor drive fractions. Spring 2025 frequency test: ~10,000 rpm at "
                                          "50% stick and a 13,200 rpm plateau at the top (only ~2,000 rpm between 50 and "

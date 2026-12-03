@@ -281,6 +281,33 @@ on wedge +0.25, our wedge → their body +0.25, their weapon → our body −1, 
 wedge −0.5. A round ends at a ±1 event or after N = 2 scoring events. Bench scenarios use
 opponents `bink`, `bink_noplow` and `box3` (e.g. `--scen bink:turret,box3:evade`).
 
+**Per-robot scoring.** A robot can override these when it's ours (`"scoring"` in its
+`robot.json`; the panel loads them when you pick it). Benny: our wedge → their body **+0.5**
+(a drum wins by getting under the opponent), their weapon → our wedge **−0.4** (the big wedge is
+armour), weapon clash **0** (no impact physics, and Benny's drum stores less energy than
+Apollo's or Beater's).
+
+**Opponent weapon power.** In bench and tuning runs, opponents run at their team's competition
+setting (`"competition"` in `robot.json`): Apollo 60% stick, Benny 65%, Beater full weapon with
+the flywheel at 75%.
+
+### PN profiles per robot and arena
+
+Tuned PN + pointing gains live in `presets/pn/<robot>_<arena>.json`. The panel loads the one for
+our robot and arena whenever either changes (toggle **Load the PN profile…**). `bink_3lb` is the
+Bink tuning above. Train one with:
+
+```bash
+python -m hueysim.tune --mode pn --robot benny --arena 12lb --fixed hWpn=0.65 --budget 150 --jobs 8 --profile
+```
+
+In the 12 lb cage the default scenarios are Apollo, Benny and Beater × turret / advance / juke /
+evade / circle / jink. The search also tunes the PN distance settings (`rNear`, `pnOff`, `pnFull`,
+`pnMax`), since the 16 ft cage changes the scale. Every candidate is logged to
+`tuning_runs/pn_<robot>_<arena>.jsonl`: if the run stops (laptop sleeps, Ctrl+C), the same command
+continues where it left off (`--fresh` starts over). The winner is checked against the starting
+gains on fresh seeds before the profile is written.
+
 ## Files
 
 ```

@@ -6,3 +6,4 @@ MUJOCO_LOG.TXT
 tuned*.json
 *.log
 .DS_Store
+tuning_runs/

@@ -495,14 +495,14 @@ def main(src):
                    "inertia": [[float(Iw_b[r, c]) for c in range(3)] for r in range(3)],
                    "tip_r": round(tip_r, 4), "half_width": round(float(blade[0]["mesh"].extents[0]) / 2e3, 4),
                    "hulls": hulls["weapon"], "visual_parts": wpn_vis,
-                   "kv": 910, "R": 0.067, "ilim": 100, "ratio": round(WPN_RATIO, 4), "drag": 10.8,
+                   "kv": 910, "R": 0.067, "ilim": 100, "ratio": round(WPN_RATIO, 4), "drag": 10.8, "competition": 1.0,
                    "notes": "S7 beater bar (802.8 g, BOM) + PA6-CF pulley + screws on a 12 mm dead shaft. BadAss "
                             "2820-910kv (Rm 0.047, 65 A) belted at 1.284 (competition 1.8 in pulley: report 17,856 rpm "
                             "no-load at 25.2 V); V-Good 100 A ESC. Drag fitted to the Spring 2024 3.5 min weapon + "
                             "flywheel battery test (87% of 4400 mAh, ~1.5 kW; ~0.93 kW for the weapon at full stick)."},
         "flywheel": {"axle": axle_b.round(5).tolist(), "axis": [0, 1, 0], "mass": round(Mf * 1e-3, 4),
                      "inertia": fly_I, "visual_parts": fly_vis,
-                     "kv": 1120, "R": 0.066, "ilim": 60, "ratio": round(FLY_RATIO, 4), "drag": 11.4,
+                     "kv": 1120, "R": 0.066, "ilim": 60, "ratio": round(FLY_RATIO, 4), "drag": 11.4, "competition": 0.75,
                      "inertia_cad": round(float(Ifa_cad), 7),
                      "notes": "Counter-rotating brass flywheel (3 in OD x 0.125 in wall, 412 g) + 2 Al support disks + "
                               "pulley rod + pulley, inside the beater bar. BadAss 2814-1120kv (Rm 0.046) belted at 1.064, "

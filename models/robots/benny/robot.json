@@ -441,6 +441,13 @@
    ]
   ],
   "throttle_map_notes": "Values are motor drive fractions. Spring 2025 frequency test: ~10,000 rpm at 50% stick and a 13,200 rpm plateau at the top (only ~2,000 rpm between 50 and 100%). With the 120 A limit the sim reaches the plateau from ~75% stick.",
-  "notes": "Hub-motor drum (2-tooth S7 blade, 3.5 in dia, revamp geometry from the CAD, 1297 g) + TPU shock absorber + half of the BadAss 3530-890kv (321 g, 0.014 ohm) as the spinning can; direct drive (ratio 1). 120A ESC. Drag fitted so the 120 A current limit holds the measured 13,200 rpm plateau (Spring 2025; old blade): ~1.8 kW at full speed, matching the measured 3,600 mAh per 3 min at top speed."
+  "notes": "Hub-motor drum (2-tooth S7 blade, 3.5 in dia, revamp geometry from the CAD, 1297 g) + TPU shock absorber + half of the BadAss 3530-890kv (321 g, 0.014 ohm) as the spinning can; direct drive (ratio 1). 120A ESC. Drag fitted so the 120 A current limit holds the measured 13,200 rpm plateau (Spring 2025; old blade): ~1.8 kW at full speed, matching the measured 3,600 mAh per 3 min at top speed.",
+  "competition": 0.65
+ },
+ "scoring": {
+  "sEB": 0.5,
+  "sTE": -0.4,
+  "sWC": 0.0,
+  "notes": "Aaron (Dec 2026): a drum wins by getting the wedge under the opponent (wedge->body 0.5); the big wedge is armour (their weapon->our wedge -0.4); clashes 0 because the sim has no impact physics and Benny's drum stores less energy than Apollo's or Beater's."
  }
 }

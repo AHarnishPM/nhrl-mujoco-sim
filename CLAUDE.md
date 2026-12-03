@@ -522,6 +522,18 @@ one-sided drive in the CAD. Aaron was exporting it from Fusion web.
 - **Scripted opponents:** keyboard, still, circle (orbit at 2.2 ft), jink, turret / advance / juke
   (0.2 s reaction), evade (0.25 s reaction), wall avoidance. A perfect evader and a wall-hugging
   circler were unrealistic and were replaced.
+- **Per-robot scoring** (`robot.json` "scoring", applied when the robot is ours, in the panel and in
+  bench/tune via `params.robot_scoring`). Benny (Aaron, Dec 2026): sEB +0.5, sTE −0.4, sWC 0.
+- **Opponents' weapon power** in bench/tune = their team's competition setting (`robot.json`
+  weapon/flywheel "competition", `model.competition_throttles`): Apollo 0.6, Benny 0.65, Beater 1.0 +
+  flywheel 0.75. Explicit oWpn/oFly in the params win.
+- **PN profiles:** `presets/pn/<robot>_<arena>.json` (keys `params.PN_PROFILE_KEYS`), loaded by the panel on
+  hType/arena change (`pnProfiles`). `tune --robot X --arena Y --profile` writes one; the 12 lb scenario
+  set is `bench.SCENARIO_SETS["12lb"]` (apollo/benny/beater × 6 behaviours). The pn search space now
+  also has rNear, pnOff, pnFullD, pnMax. Runs log to `tuning_runs/*.jsonl` (gitignored) and resume.
+- **Where to run tuning:** Aaron's Mac natively (8 cores), started by him in Terminal. The Cowork Linux
+  VM kills background jobs at the end of each 3-minute call, and the cloud workspace has 2 cores
+  (~5× real time vs ~17× for the VM's 4 cores). Aaron asked to stop using the VM.
 - **Tuning:**
   - Random search, then local refinement around the best four.
   - Common random numbers (same seeds per candidate).

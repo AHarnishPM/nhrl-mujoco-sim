@@ -3,6 +3,14 @@
   python -m hueysim.tune --mode pn --budget 100 --jobs 4 --out tuned_pn.json
   python -m hueysim.tune --mode legacy --budget 40 --out tuned_legacy.json
 
+PN profile for one robot + arena (writes presets/pn/<robot>_<arena>.json, which the panel loads):
+
+  python -m hueysim.tune --mode pn --robot benny --arena 12lb --fixed hWpn=0.65 --budget 150 --jobs 8 --profile
+
+The 12 lb cage uses the 12 lb scenario set (bench.SCENARIO_SETS) unless --scen is given. Every
+evaluated candidate goes to tuning_runs/<name>.jsonl, so an interrupted run continues where it
+stopped when restarted with the same command (--fresh starts over).
+
 Re-run this after changing physical parameters (motor specs, mass, friction) so the
 gains match the robot. Load the result in the UI ("Load settings") or pass it to
 `run.py --config` / `bench --config`.
@@ -16,14 +24,18 @@ import math
 import multiprocessing as mp
 import random
 
-from .bench import SCENARIOS, evaluate, print_table
-from .params import coerce
+import pathlib
+import time
+
+from .bench import SCENARIO_SETS, SCENARIOS, evaluate, print_table
+from .params import DEFAULTS, PN_PROFILE_KEYS, coerce, pn_profile, pn_profile_path, robot_scoring
 
 SPACES = {
     "pn": {
         "pnTurnKp": (0.003, 0.03, "log"), "pnTurnKd": (0.0, 0.002), "pnSpeedKp": (0.004, 0.02),
         "N": (0.0, 4.0), "alignFar": (0.2, 1.0), "cutoff": (30, 120),
         "velWin": (40, 250), "latComp": (0, 150), "speedExp": (0.0, 2.0), "tp": (0.0, 1.0),
+        "rNear": (0.5, 4.0), "pnOff": (0.0, 3.0), "pnFullD": (0.2, 3.0), "pnMax": (0.3, 1.0),
     },
     "legacy": {"turnKp": (0.002, 0.03, "log"), "turnKd": (0.0, 0.002), "speedKp": (0.002, 0.02)},
     "intercept": {"turnKp": (0.002, 0.03, "log"), "turnKd": (0.0, 0.002), "speedKp": (0.002, 0.02), "icptK": (0.4, 1.5),
@@ -67,35 +79,71 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--mode", choices=list(SPACES), default="pn")
     ap.add_argument("--config", help="base settings JSON (physics etc.)")
+    ap.add_argument("--robot", help="our robot (hType); also picks the profile name")
+    ap.add_argument("--arena", help="3lb or 12lb; also picks the default scenario set")
     ap.add_argument("--budget", type=int, default=100, help="total configs to evaluate")
     ap.add_argument("--secs", type=float, default=30)
     ap.add_argument("--fixed", nargs="*", metavar="KEY=VALUE", default=[], help="parameters held fixed during the search")
     ap.add_argument("--seeds", type=int, default=2)
-    ap.add_argument("--scen", default=",".join(f"{a}:{b}" for a, b in SCENARIOS))
+    ap.add_argument("--scen", help="comma-separated robot:behaviour (default: the arena's scenario set)")
     ap.add_argument("--jobs", type=int, default=max(1, (mp.cpu_count() or 2) - 1))
-    ap.add_argument("--out", default="tuned.json")
+    ap.add_argument("--out", help="full settings JSON of the winner (default tuned_<name>.json)")
+    ap.add_argument("--profile", action="store_true", help="also write presets/pn/<robot>_<arena>.json (PN mode)")
+    ap.add_argument("--fresh", action="store_true", help="ignore an earlier run's log and start over")
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args(argv)
 
     base = json.load(open(a.config)) if a.config else {}
+    if a.robot:
+        base["hType"] = a.robot
+    if a.arena:
+        base["arena"] = a.arena
     for it in a.fixed:
         k, v = it.split("=", 1)
         base[k] = coerce(k, v)
     base["mode"] = a.mode
+    robot, arena = base.get("hType", DEFAULTS["hType"]), base.get("arena", DEFAULTS["arena"])
+    name = f"{a.mode}_{robot}_{arena}"
+    out = a.out or f"tuned_{name}.json"
     space, rng = SPACES[a.mode], random.Random(a.seed)
-    opps, seeds = [tuple(x.split(":")) for x in a.scen.split(",")], list(range(101, 101 + a.seeds))
-    tried = []
+    scen = a.scen or ",".join(f"{r}:{b}" for r, b in SCENARIO_SETS.get(arena, SCENARIOS))
+    opps, seeds = [tuple(x.split(":")) for x in scen.split(",")], list(range(101, 101 + a.seeds))
+
+    # start from this robot's current profile (or the defaults) so the search can only improve on it
+    prof = pn_profile(robot, arena) if a.mode == "pn" else {}
+    start_vals = {**DEFAULTS, **prof, **{k: v for k, v in base.items() if k in DEFAULTS}}
+    start = {k: start_vals[k] for k in space if k in start_vals}
+    if "pnFullD" in space:
+        start["pnFullD"] = min(space["pnFullD"][1], max(space["pnFullD"][0], start_vals["pnFull"] - start_vals["pnOff"]))
+    for k in list(start):
+        lo, hi = space[k][0], space[k][1]
+        start[k] = min(hi, max(lo, start[k]))
+
+    log_dir = pathlib.Path("tuning_runs"); log_dir.mkdir(exist_ok=True)
+    log_path = log_dir / f"{name}.jsonl"
+    prev = [] if a.fresh or not log_path.exists() else [json.loads(l) for l in open(log_path) if l.strip()]
+    if a.fresh and log_path.exists():
+        log_path.unlink()
+    print(f"tuning {a.mode} for {robot} in the {arena} cage: {len(opps)} scenarios x {len(seeds)} seeds x {a.secs:.0f} s, "
+          f"budget {a.budget}, {a.jobs} jobs" + (f"; resuming after {len(prev)} logged candidates" if prev else ""), flush=True)
+    tried, t0 = [], time.time()
     with mp.get_context("spawn").Pool(a.jobs) as pool:
         def ev(c):
-            res = evaluate(to_params(c, base), opps, seeds, a.secs, pool=pool)
+            i = len(tried)
+            if i < len(prev):                                   # replay the logged run (same RNG path)
+                res = prev[i]["res"]
+                c = prev[i]["c"]
+            else:
+                res = evaluate(to_params(c, base), opps, seeds, a.secs, pool=pool)
+                with open(log_path, "a") as f:
+                    f.write(json.dumps({"c": c, "res": res}) + "\n")
             tried.append((res["score"], c, res))
-            print(f"[{len(tried):3d}/{a.budget}] score {res['score']:6.2f}  best {max(t[0] for t in tried):6.2f}  {json.dumps({k: round(v, 5) for k, v in c.items()})}", flush=True)
+            n_new = len(tried) - len(prev)
+            eta = (time.time() - t0) / n_new * (a.budget - len(tried)) / 60 if n_new > 0 else float("nan")
+            if i >= len(prev) or i == len(prev) - 1:
+                print(f"[{len(tried):3d}/{a.budget}] score {res['score']:6.2f}  best {max(t[0] for t in tried):6.2f}  "
+                      f"~{eta:.0f} min left  {json.dumps({k: round(v, 5) for k, v in c.items()})}", flush=True)
 
-        # start from the current defaults so the search can only improve on them
-        from .params import DEFAULTS
-        start = {k: DEFAULTS[k] for k in space if k in DEFAULTS}
-        if "pnFullD" in space:
-            start["pnFullD"] = max(0.1, DEFAULTS["pnFull"] - DEFAULTS["pnOff"])
         ev(start)
         n_random = max(1, int(a.budget * 0.5))
         while len(tried) < n_random:
@@ -106,15 +154,36 @@ def main(argv=None):
                 for _, c, _ in top:
                     if len(tried) < a.budget:
                         ev(perturb(c, space, rng, scale))
-        # validate the top 3 on fresh seeds
+        # validate the top 3 and the starting point on fresh seeds (one more seed than the search)
         top = sorted(tried, key=lambda t: -t[0])[:3]
         fresh = list(range(901, 901 + a.seeds + 1))
+        print("validating the top 3 and the starting gains on fresh seeds...", flush=True)
         val = [(evaluate(to_params(c, base), opps, fresh, a.secs, pool=pool), c) for _, c, _ in top]
+        start_res = evaluate(to_params(start, base), opps, fresh, a.secs, pool=pool)
+    for r, c in val:
+        print(f"  search {next(t[0] for t in tried if t[1] is c or t[1] == c):6.2f} -> fresh {r['score']:6.2f}  {json.dumps({k: round(v, 5) for k, v in c.items()})}")
+    print(f"  starting gains on fresh seeds: {start_res['score']:.2f}")
     val.sort(key=lambda t: -t[0]["score"])
     best_res, best_c = val[0]
     best = to_params(best_c, base)
-    json.dump({k: (round(v, 6) if isinstance(v, float) else v) for k, v in best.items()}, open(a.out, "w"), indent=1)
-    print_table(best_res, f"best on fresh seeds -> {a.out}")
+    json.dump({k: (round(v, 6) if isinstance(v, float) else v) for k, v in best.items()}, open(out, "w"), indent=1)
+    print_table(start_res, "starting gains, fresh seeds")
+    print_table(best_res, f"best on fresh seeds -> {out}")
+    if a.profile and a.mode == "pn":
+        path = pn_profile_path(robot, arena)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        sc = {k: v for k, v in robot_scoring(robot).items() if v != DEFAULTS[k]}
+        about = (f"PN + pointing gains for {robot} in the {arena} cage, from `python -m hueysim.tune` "
+                 + (f"with its scoring weights {json.dumps(sc)}, " if sc else "")
+                 + f"({len(tried)} candidates, {len(opps)} scenarios, fixed {json.dumps({k: v for k, v in base.items() if k not in ('mode',)})}). "
+                 f"Fresh-seed score {best_res['score']:.2f} pts/min vs {start_res['score']:.2f} for the starting gains.")
+        prof_out = {"_about": about, **{k: (round(best[k], 6) if isinstance(best[k], float) else best[k])
+                                        for k in PN_PROFILE_KEYS if k in best}}
+        for k in PN_PROFILE_KEYS:
+            prof_out.setdefault(k, start_vals[k])
+        json.dump(prof_out, open(path, "w"), indent=1)
+        json.dump({"start": start_res, "best": best_res, "best_c": best_c}, open(log_dir / f"{name}_validation.json", "w"), indent=1)
+        print(f"wrote PN profile {path}")
 
 
 if __name__ == "__main__":

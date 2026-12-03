@@ -50,6 +50,7 @@ SPEC: list[dict] = [
      "options": [["keyboard", "You (arrows; WASD too unless PVP)"], ["still", "Script: stationary"], ["turret", "Script: turret (faces you, holds still)"],
                  ["advance", "Script: faces you + advances"], ["juke", "Script: faces you, jukes when you close in"],
                  ["jink", "Script: random jinks"], ["evade", "Script: sidestep evader (250 ms reaction)"], ["circle", "Script: orbit arena center"]]},
+    {"key": "pnProfiles", "type": "bool", "label": "Load the PN profile for our robot + arena when either changes", "default": True},
     {"key": "recovery", "type": "bool", "label": "Recovery / wall-escape logic (can_recover)", "default": True},
     {"key": "invertDrive", "type": "bool", "label": "Inverted drive: when upside down (IMU + image check), swap and negate L/R", "default": True},
     {"key": "turnKp", "type": "float", "label": "turn_pid kp (per deg) [current, intercept]", "min": 0, "max": 0.03, "step": 0.0005, "default": 0.008},
@@ -193,3 +194,34 @@ def merged(overrides: dict | None) -> dict:
         except (KeyError, ValueError) as e:
             print(f"settings: ignoring {k}: {e}")
     return p
+
+
+# ----------------------------------------------------------------------------- PN profiles
+# Tuned PN + pointing gains per (our robot, arena): presets/pn/<robot>_<arena>.json, written by
+# `python -m hueysim.tune --profile`. The panel loads one when our robot or the arena changes.
+PN_PROFILE_KEYS = ("pnTurnKp", "pnTurnKd", "pnSpeedKp", "N", "trueForm", "vmin", "alignFar", "rNear", "pnOff",
+                   "pnFull", "pnMax", "cutoff", "speedExp", "tp", "velWin", "latComp")
+PROFILE_DIR = __import__("pathlib").Path(__file__).resolve().parents[1] / "presets" / "pn"
+
+
+def pn_profile_path(robot: str, arena: str):
+    return PROFILE_DIR / f"{robot}_{arena}.json"
+
+
+def pn_profile(robot: str, arena: str) -> dict:
+    """PN gains for this robot + arena ({} if none has been trained)."""
+    p = pn_profile_path(robot, arena)
+    if not p.exists():
+        return {}
+    import json as _json
+    d = _json.load(open(p))
+    return {k: coerce(k, d[k]) for k in PN_PROFILE_KEYS if k in d}
+
+
+SCORING_KEYS = ("sWB", "sWC", "sEE", "sEB", "sTB", "sTE")
+
+
+def robot_scoring(robot: str) -> dict:
+    """Contact-scoring weights when this robot is ours: the defaults, overridden by robot.json "scoring"."""
+    over = ROBOTS[robot].get("scoring", {})
+    return {k: coerce(k, over.get(k, DEFAULTS[k])) for k in SCORING_KEYS}

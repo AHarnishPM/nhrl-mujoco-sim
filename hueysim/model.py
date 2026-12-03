@@ -78,6 +78,16 @@ def slot_defaults(robot_id: str, slot: str) -> dict:
     return {f"{slot}{k}": spec_value(spec, path, d) for k, (path, d) in SLOT_KEYS.items()}
 
 
+def competition_throttles(robot_id: str, slot: str) -> dict:
+    """The weapon (and flywheel) power the team runs this robot at in matches, if known, as slot params."""
+    spec, out = ROBOTS[robot_id], {}
+    if has_weapon(spec) and "competition" in spec["weapon"]:
+        out[f"{slot}Wpn"] = spec["weapon"]["competition"]
+    if has_flywheel(spec) and "competition" in spec["flywheel"]:
+        out[f"{slot}Fly"] = spec["flywheel"]["competition"]
+    return out
+
+
 def slot_phys(P: dict, slot: str) -> dict:
     return {k: P[f"{slot}{k}"] for k in SLOT_KEYS}
 
