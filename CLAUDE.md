@@ -24,6 +24,7 @@ docs and `INSTALL.md` for setup. The longer write-ups are in `docs/reports/`.
     (built 2024–25, weapon revamped 2025–26).
   - **Nardo**: an 18 lb-class (15.65 lb fork config modelled) cleated **shuffler** (cam-driven walking treads, no wheels) with a
     4-bar lifter, by the Sportsman subteam (2024, revamped 2025).
+  - **Jörmungandr** ("Jorm"): an 11.86 lb one-tooth vertical spinner by the Sportsman subteam (Fall 2025), same drive as Apollo/Benny.
   - **Beater B. Barker** ("Beater"): a 14.1 lb (minibot bonus) beater-bar vertical spinner by the
     Kinetic subteam (2023–24) with a **counter-rotating anti-gyro flywheel** on its own motor.
 - **Two sims exist:**
@@ -94,8 +95,8 @@ hueysim/
   tune.py                   gain search (Optuna TPE default / random), resume from log, --validate-only, --profile
   web/index.html            control panel (2D canvas + three.js 3D view); web/vendor = three.js 0.170 (MIT)
 models/
-  robots/<id>/robot.json    bink, bink_noplow, box3, box12 (placeholder), apollo, benny, beater, mommy_issues, nardo_fork
-  meshes/bink/, meshes/apollo/, meshes/benny/, meshes/beater/   visual STLs + convex collision hulls (col_*.stl) + derived json
+  robots/<id>/robot.json    bink, bink_noplow, box3, box12 (placeholder), apollo, benny, beater, mommy_issues, nardo_fork, jormungandr
+  meshes/bink/, meshes/apollo/, meshes/benny/, meshes/beater/, meshes/jormungandr/   visual STLs + convex collision hulls (col_*.stl) + derived json
   meshes/huey_legacy/       old Huey meshes (unused)
   textures/nhrl_floor_{3lb,12lb}.png   floors rebuilt from real footage (section 9)
 presets/                    bink_pn_tuned.json, bink_legacy_tuned.json, bink_tuning_raw.json, old_huey_model/
@@ -106,6 +107,7 @@ tools/
   robot_import/build_benny.py      CAD STEP -> Benny model (picks parts by CAD name, CAD colours): use this as the template
   robot_import/build_beater.py     CAD STEP -> Beater model (imports Benny's helpers; BOM masses; mirrors missing parts)
   robot_import/build_nardo.py      CAD STEP -> Nardo fork config (walker treads, 4-bar lifter, feet; rebuilds the side walls, moves the battery)
+  robot_import/build_jormungandr.py CAD STEP -> Jörmungandr fork config (drops stray hammersaw plates/mold/duplicate uprights; BOM + guessed electronics masses)
   robot_import/build_mommy.py      CAD STEP -> Mommy Issues (arm weapon, floor sliders, paint by face normal from the render)
   floor_reconstruction/            homography/clean/render helpers used to make the floors
   make_floor.py                    procedural fallback floor
@@ -519,6 +521,25 @@ INSTALL.md, README.md, requirements*.txt
 - **Not done:** `nardo_wedge` (+1.94 lb), hammer config, a PN profile (Bink's per-pixel gains are far too aggressive at 3–4 ft/s), scoring for lifter pins
   (`scoring` is all zero except what the contact classes give).
 
+### Jörmungandr (Sportsman subteam, Fall 2025, fork config) — `jormungandr`
+- **Sources:** Aaron's STEP ("Jason's Jormungandr assembly"; the USDZ was not needed), Fall 2025 Sportsman report, BOM, "speccer" spreadsheet, Spring 2026
+  notes, all read from the CRC drive and summarised in `docs/sources/jormungandr_notes.md` (read it: it lists every guess). Spelled with ö.
+- **Build:** `python3 tools/robot_import/build_jormungandr.py "<path>.step"` (~40 s; imports Benny's helpers). CAD frame: mm, x lateral (+x = right), y forward, z up.
+  The script levels the ground line through the rear cleat tips and the front tread.
+- **Stray bodies dropped (Aaron's instructions):** the hammersaw-config Ti plates (one of two overlapping top plates), the casting mold left in each rear wheel,
+  two extra long uprights not under "Main Chassis" (one behind the robot), and a duplicate chassis bucket. `check_duplicates()` asserts none remain.
+  Colour overrides follow his photo (black top plate/left wall, green guards, rust blade and forks).
+- **Mass:** 11.86 lb (the competition weigh-in; BOM 11.76, wedge config 11.89). BOM weights, else volume × density, non-weapon masses scaled by 0.9883.
+  **The CAD has no battery or ESCs**: a 386 g battery and a 153 g electronics lump are placed by guess, giving 84% front / 16% rear load (weapon is 38 mm ahead of
+  the front axle). Where they really sit moves the rear traction a lot.
+- **Drive:** same as Apollo/Benny (2320-1090 + Ultra Mk2 14:1, AM32 35 A, 6S at 24 V, R 0.076, μ 1.0 guess). Rear wheels driven (cleat), fronts belted 21T/13T
+  (`belt_ratio` 1.615). **Front wheel radius 22.6 mm is an assumption** (CAD shows 19.0): weapon clearance then 5.8 mm (report 5.9–6.9) and front belt surface
+  speed 0.991 of the rear. Sim top speed 15.9 mph vs speccer 14.9 / info page 15.
+- **Weapon:** one-tooth blade, BadAss 3520-880 kV, 120 A ESC, ratio 1.405 (CAD, matches speccer "1.4 PR"), tip r 82.5 mm, 1.53 kg. `throttle_map` from the measured
+  table (40% → 7,500 … 100% → 14,480 rpm), drag 3.7%; the sim reproduces 8,699 / 10,190 / 13,690 / 14,470 at 50/60/80/100%. Team cap 75% = `competition`.
+- **Not done:** wedge config (not in the STEP), PN profile, bench `SCENARIO_SETS["12lb"]` entry (left out so tuning numbers stay comparable). It runs headless as ours
+  and as the opponent (about 10–11 pts/min in the stock scenarios). Waiting on Aaron's playtest and answers on the front wheel and battery position.
+
 ### Adding a new robot (procedure that worked)
 1. **Ask for CAD:** **STEP preferred** (it keeps part names and colours; see Benny), **one file
    per config with all components visible**, plus the design report and BOM. A photo or render of
@@ -548,8 +569,7 @@ INSTALL.md, README.md, requirements*.txt
    - Compare everything with the reports and tell the user which numbers are guesses.
 7. Make each config its own robot id (for example `apollo_wedge`, `jormungandr_hammersaw`).
 
-**Pending import:** Jörmungandr (12 lb) has wedge / wall / hammersaw configs and possibly a
-one-sided drive in the CAD. Aaron was exporting it from Fusion web.
+**Pending import:** other Jörmungandr configs (wedge, wall, hammersaw) need their own STEP; only the fork config is built.
 
 ---------------------------------------------------------------------------------------------------
 
@@ -783,7 +803,7 @@ one-sided drive in the CAD. Aaron was exporting it from Fusion web.
   the drive motor R, current limit, tire and slider μ are guesses (section 6). Ask the team what gearbox
   the drive actually uses,
   and whether it was ever built and weighed. The PN gains were tuned for Bink, not this.
-- **Box12** is a placeholder. Replace it with real 12 lb robots: Jörmungandr configs pending, and
+- **Box12** is a placeholder. Replace it with real 12 lb robots: other Jörmungandr configs pending, and
   possibly an Apollo variant without the short forks (the team removed them at competition).
 - **12 lb tuning:** only Benny has a profile (section 7). Apollo and Beater 12 lb profiles are not
   trained. Per-pixel gains mean half as much in the 16 ft cage (section 4).
@@ -808,7 +828,9 @@ one-sided drive in the CAD. Aaron was exporting it from Fusion web.
 - Aaron is moving to Claude Code on the desktop, working in `~/git/nhrl-mujoco-sim` directly, so
   tuning and benches can run on his Mac without copy-paste. The Cowork Linux VM is no longer used.
 - Next likely asks: feedback from playtesting Benny's profile; maybe a flip penalty or more circling
-  focus and a retune; Apollo / Beater 12 lb profiles; Jörmungandr import; Benny/Beater other configs.
+  focus and a retune; Apollo / Beater 12 lb profiles; Benny/Beater other configs.
 - Later (Dec 3 2026): Nardo fork config imported (`nardo_fork`; walker drive + four-bar lifter support in `model.py`/`tires.py`; section 6). Loads in the panel
   (2D and 3D) and runs headless as our robot and as the opponent. Uncommitted at the time of writing. Waiting on Aaron's playtest and the team's real
   Nardo top speed before any PN retune.
+- Later (Dec 3 2026): Jörmungandr fork config imported (`jormungandr`; section 6). Loads and runs headless as ours and as the opponent. Uncommitted at the time of writing.
+  Open: front wheel radius (22.6 mm assumed), battery/ESC position, tire μ; no PN profile yet.

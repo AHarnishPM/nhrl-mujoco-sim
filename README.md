@@ -100,6 +100,7 @@ into that robot's own physics sliders, and the model rebuilds right away.
 | `beater` | Beater B. Barker (Kinetic, 14.1 lb beater bar with an anti-gyro flywheel), medium-wedge config | from the STEP + BOM + Fall 2023 / Spring 2024 reports, see below |
 | `mommy_issues` | Mommy Issues (CRC "for fun" 3 lb arm bot, 4.4 lb as designed): two rear wheels, front sliders, servo-driven sign arms | from the STEP + base-kit BOM; drive gearing, motor numbers and the arm servo guessed, see below |
 | `nardo_fork` | Nardo (CRC Sportsman 2025 revamp, fork config, 15.65 lb): cleated shuffler (cam-driven walking treads) with a 4-bar lifter | from the STEP + reports/BOMs; gearing, lifter stops and servo, spike material guessed, see `docs/sources/nardo_notes.md` |
+| `jormungandr` | Jörmungandr (CRC Sportsman, 11.86 lb vertical spinner), fork config | from the STEP + Fall 2025 report, BOM and speccer; front wheel size and battery position guessed, see `docs/sources/jormungandr_notes.md` |
 
 Each robot is a folder with a `robot.json` (geometry, wheels, drive and weapon specs) and
 optional meshes. Name collision meshes `col_*` and list them as `body_hulls`, `wedge_hulls`
@@ -281,6 +282,16 @@ At full throttle the model walks at about 4 ft/s (2.75 mph), well under the repo
 quotes. The gear ratio (19.2:1), lifter stops, lifter servo limits and the spike material are guesses; `docs/sources/nardo_notes.md` lists them. Only the fork
 config is built. Inverted, the robot sits on its lifter arms and cannot drive. No PN profile is trained for it: the Bink gains are far too aggressive for a walker.
 
+## Jörmungandr
+
+Jörmungandr (CRC Sportsman subteam) is a 11.86 lb one-tooth vertical spinner with the same drive as Apollo and Benny (BadAss 2320-1090 kV, Ultra Mk2 14:1, AM32 35 A, 6S). The rear wheels
+are driven and cleated; the front wheels are belted to them (21T to 13T). The weapon is a BadAss 3520-880 kV on a 1.405 flat belt, and its throttle map reproduces the team's measured
+rpm table (7,500 at 40% up to 14,480 at 100%). The team caps it at 75%, which is the opponent default.
+
+Guesses: the front wheel radius (22.6 mm, the CAD shows 19.0 mm), where the battery and ESCs sit (the CAD has none; the robot comes out 84% front-heavy), and tire friction.
+`docs/sources/jormungandr_notes.md` lists them. Only the fork config is built, and the leftover hammersaw plates, casting mold and duplicate uprights in the STEP are removed by the build script.
+No PN profile is trained for it yet.
+
 ## What's modelled (and from where)
 
 | Piece | Model | Source |
@@ -390,11 +401,11 @@ hueysim/bench.py         headless scenario scoring (points/min), scenario sets p
 hueysim/tune.py          gain search (Optuna TPE), resumable, fresh-seed re-check, PN profiles
 presets/                 saved settings; presets/pn/<robot>_<arena>.json = PN profiles the panel auto-loads
 tuning_runs/             tuning logs (not in git)
-models/meshes/<robot>/   CAD-derived visual + collision meshes and derived inertias (bink, apollo, benny, beater, mommy_issues)
+models/meshes/<robot>/   CAD-derived visual + collision meshes and derived inertias (bink, apollo, benny, beater, mommy_issues, jormungandr)
 models/meshes/huey_legacy/  the old Huey meshes
 models/textures/         generated floor textures (+ your logo.png)
 tools/make_floor.py      floor texture generator
-tools/robot_import/      CAD -> robot model scripts (build_apollo.py from STL, build_benny.py / build_beater.py / build_mommy.py from STEP)
+tools/robot_import/      CAD -> robot model scripts (build_apollo.py from STL, build_benny.py / build_beater.py / build_mommy.py / build_nardo.py / build_jormungandr.py from STEP)
 tools/dev/characterize_robot.py  physics sanity check for any robot
 docs/reports/            tuning and slider-effects reports
 docs/sources/            the team's design reports and BOMs the robot models come from

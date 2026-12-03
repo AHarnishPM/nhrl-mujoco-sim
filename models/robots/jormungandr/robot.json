@@ -1,0 +1,618 @@
+{
+ "name": "Jörmungandr (CRC Sportsman, fork config)",
+ "class": "12lb",
+ "mesh_dir": "../../meshes/jormungandr",
+ "visual_parts": [
+  {
+   "mesh": "jorm_body_c202020.stl",
+   "rgba": [
+    0.127,
+    0.127,
+    0.127,
+    1.0
+   ]
+  },
+  {
+   "mesh": "jorm_body_c303030.stl",
+   "rgba": [
+    0.175,
+    0.175,
+    0.175,
+    1.0
+   ]
+  },
+  {
+   "mesh": "jorm_body_c404040.stl",
+   "rgba": [
+    0.254,
+    0.254,
+    0.254,
+    1.0
+   ]
+  },
+  {
+   "mesh": "jorm_body_c447c64.stl",
+   "rgba": [
+    0.27,
+    0.492,
+    0.397,
+    1.0
+   ]
+  },
+  {
+   "mesh": "jorm_body_c447c68.stl",
+   "rgba": [
+    0.27,
+    0.476,
+    0.397,
+    1.0
+   ]
+  },
+  {
+   "mesh": "jorm_body_c484848.stl",
+   "rgba": [
+    0.286,
+    0.286,
+    0.286,
+    1.0
+   ]
+  },
+  {
+   "mesh": "jorm_body_c74541c.stl",
+   "rgba": [
+    0.46,
+    0.333,
+    0.111,
+    1.0
+   ]
+  },
+  {
+   "mesh": "jorm_body_c9c885c.stl",
+   "rgba": [
+    0.603,
+    0.524,
+    0.365,
+    1.0
+   ]
+  },
+  {
+   "mesh": "jorm_body_ca0a0a0.stl",
+   "rgba": [
+    0.635,
+    0.635,
+    0.635,
+    1.0
+   ]
+  },
+  {
+   "mesh": "jorm_body_cc0b8b4.stl",
+   "rgba": [
+    0.746,
+    0.73,
+    0.698,
+    1.0
+   ]
+  },
+  {
+   "mesh": "jorm_body_cc0c0c0.stl",
+   "rgba": [
+    0.746,
+    0.746,
+    0.746,
+    1.0
+   ]
+  },
+  {
+   "mesh": "jorm_body_cc4c0bc.stl",
+   "rgba": [
+    0.778,
+    0.762,
+    0.73,
+    1.0
+   ]
+  },
+  {
+   "mesh": "jorm_body_cd47860.stl",
+   "rgba": [
+    0.841,
+    0.476,
+    0.365,
+    1.0
+   ]
+  },
+  {
+   "mesh": "jorm_body_cdc5858.stl",
+   "rgba": [
+    0.857,
+    0.349,
+    0.349,
+    1.0
+   ]
+  },
+  {
+   "mesh": "jorm_body_ce4ecec.stl",
+   "rgba": [
+    0.905,
+    0.921,
+    0.937,
+    1.0
+   ]
+  },
+  {
+   "mesh": "jorm_body_cf4f4f4.stl",
+   "rgba": [
+    0.968,
+    0.968,
+    0.952,
+    1.0
+   ]
+  }
+ ],
+ "team_markers": [
+  [
+   -0.0539,
+   -0.0385,
+   0.0693
+  ],
+  [
+   0.0261,
+   -0.0385,
+   0.0685
+  ]
+ ],
+ "team_marker_r": 0.012,
+ "collision": {
+  "body_hulls": [
+   "col_bucket0",
+   "col_bucket1",
+   "col_bucket2",
+   "col_bucket3",
+   "col_bucket4",
+   "col_longup0",
+   "col_longup1",
+   "col_longup2",
+   "col_longup3",
+   "col_longup4",
+   "col_longup5",
+   "col_shortup0",
+   "col_shortup1",
+   "col_shortup2",
+   "col_shortup3",
+   "col_shortup4",
+   "col_chwall0",
+   "col_chwall1",
+   "col_chwall2",
+   "col_guard_r0",
+   "col_guard_r1",
+   "col_guard_r2",
+   "col_guard_r3",
+   "col_guard_r4",
+   "col_guard_r5",
+   "col_guard_l0",
+   "col_guard_l1",
+   "col_guard_l2",
+   "col_guard_l3",
+   "col_guard_l4",
+   "col_guard_l5",
+   "col_botring0",
+   "col_botring1",
+   "col_botring2",
+   "col_topplate0",
+   "col_topplate1",
+   "col_topplate2",
+   "col_ear_l",
+   "col_ear_r",
+   "col_antitip_r",
+   "col_antitip_l",
+   "col_buffer_r",
+   "col_buffer_l"
+  ],
+  "wedge_hulls": [
+   "col_rearwedge0",
+   "col_rearwedge1",
+   "col_rearwedge2",
+   "col_rearwedge3",
+   "col_rearwedge4",
+   "col_frontwall_l0",
+   "col_frontwall_l1",
+   "col_frontwall_l2",
+   "col_frontwall_r0",
+   "col_frontwall_r1",
+   "col_frontwall_r2",
+   "col_fork_l",
+   "col_fork_r"
+  ],
+  "body_boxes": []
+ },
+ "footprint": {
+  "x": [
+   -0.1302,
+   0.1998
+  ],
+  "half_width": 0.1666
+ },
+ "mass_lb": 11.86,
+ "mass_notes": "Fork config weighed 11.86 lb at competition (Sportsman Spring 2026 report 6.5; the BOM sums to 11.76 lb). BOM weights where consistent with the CAD volume, volume x density otherwise; battery, ESCs, switch, receiver and wiring are not in the CAD and sit in the free bay right of the weapon motor (positions guessed). 0 g of unaccounted hardware is spread over the chassis.",
+ "chassis_com_cad": [
+  0.02329,
+  0.00305,
+  0.04597
+ ],
+ "chassis_inertia_full": [
+  0.020154982769280887,
+  0.020034903590813505,
+  0.03575161661765965,
+  -0.0010082835077062536,
+  -0.0021118453003917763,
+  -0.0007400723813377564
+ ],
+ "chassis_mass_nominal": 3.5755,
+ "chassis_inertia_box": [
+  0.25,
+  0.36,
+  0.09
+ ],
+ "extra_masses": [],
+ "wheels": [
+  {
+   "name": "fl",
+   "side": "l",
+   "driven": false,
+   "pos": [
+    0.06101,
+    0.10524,
+    0.0226
+   ],
+   "radius": 0.0226,
+   "half_width": 0.0048,
+   "mass": 0.0282,
+   "visual_parts": [
+    {
+     "mesh": "jorm_wheel_fl_c303030.stl",
+     "rgba": [
+      0.175,
+      0.175,
+      0.175,
+      1.0
+     ]
+    },
+    {
+     "mesh": "jorm_wheel_fl_c389080.stl",
+     "rgba": [
+      0.222,
+      0.556,
+      0.508,
+      1.0
+     ]
+    },
+    {
+     "mesh": "jorm_wheel_fl_c54a894.stl",
+     "rgba": [
+      0.333,
+      0.667,
+      0.587,
+      1.0
+     ]
+    },
+    {
+     "mesh": "jorm_wheel_fl_ca0a0a0.stl",
+     "rgba": [
+      0.635,
+      0.635,
+      0.635,
+      1.0
+     ]
+    }
+   ],
+   "belt_ratio": 1.6154
+  },
+  {
+   "name": "fr",
+   "side": "r",
+   "driven": false,
+   "pos": [
+    0.06133,
+    -0.10645,
+    0.0226
+   ],
+   "radius": 0.0226,
+   "half_width": 0.0048,
+   "mass": 0.0282,
+   "visual_parts": [
+    {
+     "mesh": "jorm_wheel_fr_c303030.stl",
+     "rgba": [
+      0.175,
+      0.175,
+      0.175,
+      1.0
+     ]
+    },
+    {
+     "mesh": "jorm_wheel_fr_c389080.stl",
+     "rgba": [
+      0.222,
+      0.556,
+      0.508,
+      1.0
+     ]
+    },
+    {
+     "mesh": "jorm_wheel_fr_c54a894.stl",
+     "rgba": [
+      0.333,
+      0.667,
+      0.587,
+      1.0
+     ]
+    },
+    {
+     "mesh": "jorm_wheel_fr_ca0a0a0.stl",
+     "rgba": [
+      0.635,
+      0.635,
+      0.635,
+      1.0
+     ]
+    }
+   ],
+   "belt_ratio": 1.6154
+  },
+  {
+   "name": "rl",
+   "side": "l",
+   "driven": true,
+   "pos": [
+    -0.06117,
+    0.09096,
+    0.03978
+   ],
+   "radius": 0.03978,
+   "half_width": 0.0048,
+   "mass": 0.1093,
+   "visual_parts": [
+    {
+     "mesh": "jorm_wheel_rl_c0084b0.stl",
+     "rgba": [
+      0.0,
+      0.508,
+      0.698,
+      1.0
+     ]
+    },
+    {
+     "mesh": "jorm_wheel_rl_c389080.stl",
+     "rgba": [
+      0.222,
+      0.556,
+      0.508,
+      1.0
+     ]
+    },
+    {
+     "mesh": "jorm_wheel_rl_c54a894.stl",
+     "rgba": [
+      0.333,
+      0.667,
+      0.587,
+      1.0
+     ]
+    },
+    {
+     "mesh": "jorm_wheel_rl_ca0a0a0.stl",
+     "rgba": [
+      0.635,
+      0.635,
+      0.635,
+      1.0
+     ]
+    },
+    {
+     "mesh": "jorm_wheel_rl_cf4e4a8.stl",
+     "rgba": [
+      0.952,
+      0.905,
+      0.651,
+      1.0
+     ]
+    }
+   ],
+   "tread": "cleat"
+  },
+  {
+   "name": "rr",
+   "side": "r",
+   "driven": true,
+   "pos": [
+    -0.06117,
+    -0.09084,
+    0.03978
+   ],
+   "radius": 0.03978,
+   "half_width": 0.0048,
+   "mass": 0.1093,
+   "visual_parts": [
+    {
+     "mesh": "jorm_wheel_rr_c0084b0.stl",
+     "rgba": [
+      0.0,
+      0.508,
+      0.698,
+      1.0
+     ]
+    },
+    {
+     "mesh": "jorm_wheel_rr_c389080.stl",
+     "rgba": [
+      0.222,
+      0.556,
+      0.508,
+      1.0
+     ]
+    },
+    {
+     "mesh": "jorm_wheel_rr_c54a894.stl",
+     "rgba": [
+      0.333,
+      0.667,
+      0.587,
+      1.0
+     ]
+    },
+    {
+     "mesh": "jorm_wheel_rr_ca0a0a0.stl",
+     "rgba": [
+      0.635,
+      0.635,
+      0.635,
+      1.0
+     ]
+    },
+    {
+     "mesh": "jorm_wheel_rr_cf4e4a8.stl",
+     "rgba": [
+      0.952,
+      0.905,
+      0.651,
+      1.0
+     ]
+    }
+   ],
+   "tread": "cleat"
+  }
+ ],
+ "coupling": "One drive motor per side: Repeat Ultra Mk2 14:1 directly on the rear wheel shaft (r 39.8 mm cleat tips); the front wheel is belted from the rear wheel 21T -> 13T (coupled at 21/13 = 1.615x). The belt can slip off without losing drive.",
+ "drive": {
+  "kv": 1090,
+  "gear": 14.0,
+  "R": 0.076,
+  "eff": 0.85,
+  "ilim": 35,
+  "battV": 24.0,
+  "tireMu": 1.0,
+  "notes": "Same drive as Apollo/Benny: BadAss 2320-1090kv + Repeat Ultra Mk2 14:1 per side, Repeat AM32 35 A ESC; R adds battery + wiring. GNB 6S 2800 mAh 100C (22.2 V nominal) modelled at 24 V. Rear urethane + Ti-style cleat (4/8 short cleats), front urethane. Speccer: 14.9 mph no-load at 22.2 V; robot-info page: 15 mph. tireMu is a guess."
+ },
+ "weapon": {
+  "type": "vertical",
+  "axle": [
+   0.09962,
+   0.0076,
+   0.08828
+  ],
+  "axis": [
+   0,
+   -1,
+   0
+  ],
+  "mass": 1.5295,
+  "inertia": [
+   [
+    0.00122735494137084,
+    -1.022581907689192e-07,
+    -0.000508807926548915
+   ],
+   [
+    -1.022581907689192e-07,
+    0.0024238836953066373,
+    4.838128088068895e-07
+   ],
+   [
+    -0.000508807926548915,
+    4.838128088068895e-07,
+    0.0017778331275531412
+   ]
+  ],
+  "tip_r": 0.0825,
+  "half_width": 0.0127,
+  "hulls": [
+   "col_blade00",
+   "col_blade01",
+   "col_blade02",
+   "col_blade03",
+   "col_blade04",
+   "col_blade05",
+   "col_blade06",
+   "col_blade07",
+   "col_blade08",
+   "col_blade09",
+   "col_blade10",
+   "col_blade11",
+   "col_blade12",
+   "col_blade13",
+   "col_blade14",
+   "col_blade15",
+   "col_blade16",
+   "col_blade17"
+  ],
+  "visual_parts": [
+   {
+    "mesh": "jorm_weapon_c447c64.stl",
+    "rgba": [
+     0.27,
+     0.492,
+     0.397,
+     1.0
+    ]
+   },
+   {
+    "mesh": "jorm_weapon_c6c4428.stl",
+    "rgba": [
+     0.413,
+     0.27,
+     0.159,
+     1.0
+    ]
+   },
+   {
+    "mesh": "jorm_weapon_ca0a0a0.stl",
+    "rgba": [
+     0.635,
+     0.635,
+     0.635,
+     1.0
+    ]
+   }
+  ],
+  "kv": 880,
+  "R": 0.034,
+  "ilim": 120,
+  "ratio": 1.4051,
+  "drag": 3.7,
+  "throttle_map": [
+   [
+    0.0,
+    0.0
+   ],
+   [
+    0.4,
+    0.518
+   ],
+   [
+    0.5,
+    0.601
+   ],
+   [
+    0.6,
+    0.704
+   ],
+   [
+    0.7,
+    0.829
+   ],
+   [
+    0.75,
+    0.912
+   ],
+   [
+    0.8,
+    0.946
+   ],
+   [
+    1.0,
+    1.0
+   ]
+  ],
+  "competition": 0.75,
+  "notes": "One-tooth asymmetric 1221 g steel blade (155.6 cc, 6.5 in dia, tip r 82.4 mm) + 6061 pulley + pulley screws + bearing outer races on a 5/8 in dead bolt. BadAss 3520-880kv (0.014 ohm) belted off its can with a 1/4 in flat belt (pulley land r 30.4 mm / can r 21.75 mm = 1.40, the speccer's '1.4 PR'); V-Good 120 A ESC. Throttle map and drag from the Spring 2026 frequency analysis: 7,500 rpm at 40% ... 14,480 rpm at 100% (13,200 at 75%, the most the ESC tolerated: it overheated after 9 spin-ups in 3 min). The team ran the weapon in 15% steps."
+ }
+}
