@@ -58,6 +58,7 @@ class Tires:
             self.cleat.append(w.get("tread", "rubber") == "cleat")
         self.tg = tg
         self.wb_arr = np.array(self.wbody, dtype=int)
+        self.mu_scale = np.ones(len(tg))   # per-tire grip multiplier: 0 = wheel destroyed (damage.py)
         # walker feet: box geoms "{p}_f_<tread><i>" on translating tread bodies
         self.fg = [g for g, n in enumerate(names) if n[1:4] == "_f_"]
         self.is_foot = np.zeros(m.ngeom, bool)
@@ -204,6 +205,9 @@ class Tires:
                     mu, mut = slong + (clong - slong) * f, slat + (clat - slat) * f
                 else:
                     mu = mut = fr[g, 0]
+                ms = self.mu_scale[k]
+                if ms != 1.0:
+                    mu, mut = mu * ms, mut * ms
                 mil, mit = self.minv[k]
                 eps = creep if creep > kslip * vroll else kslip * vroll
                 s = N / (vl * vl + vt * vt + eps * eps) ** 0.5

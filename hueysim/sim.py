@@ -12,6 +12,7 @@ import numpy as np
 from . import model as M
 from . import tires as T
 from . import control as C
+from . import damage as DMG
 from .control import ARENA, DEG, Ram, wrap_pi
 from .opponents import OpponentBrain, keyboard_command
 from .params import RESET_KEYS, merged
@@ -42,7 +43,8 @@ def world_from_px(px, py):
 def new_stats():
     return {m: {"time": 0.0, "hits": 0, "taken": 0, "wow": 0, "bumps": 0, "ttfh": [], "impact": 0.0, "push": 0.0,
                 "energy": 0.0, "flips": 0, "oflips": 0, "cm": {}, "first": {},
-                "points": 0.0, "scored_rounds": 0, "tfs": [], "pev": {}} for m in MODES}
+                "points": 0.0, "scored_rounds": 0, "tfs": [], "pev": {},
+                "bites": 0, "bitesTaken": 0, "dmg": 0.0, "dmgTaken": 0.0, "kos": 0, "kod": 0} for m in MODES}
 
 
 class Sim:
@@ -106,12 +108,18 @@ class Sim:
             if nm.startswith(("h_c_wedge_", "o_c_wedge_")):
                 self._part[g] = 1
         self._part[self._wpn] = 2
+        self._wall = np.zeros(m.ngeom, dtype=bool)             # cage walls + roof
+        for g, nm in enumerate(names):
+            if nm.startswith("wall_") or nm == "roof":
+                self._wall[g] = True
         self.I_wpn = M.weapon_inertia_axial(self.hspec)
         self.I_spin = {sl: (M.weapon_inertia_axial(sp), M.flywheel_inertia_axial(sp))
                        for sl, sp in (("h", self.hspec), ("o", self.ospec))}
         self.h_cam, self.h_half_len, self.h_half_w = M.footprint(self.hspec)
         self.o_cam, self.o_half_len, self.o_half_w = M.footprint(self.ospec)
         self.contact_px = (self.h_half_len + self.o_half_len) * PX_PER_M   # camera-centre distance at front contact
+        self.bite = DMG.Bite(self)
+        self.damage = DMG.Damage(self)
         self._built_sig = self._reset_sig()
         self._live_sig = None
         self.calibration = None
@@ -248,6 +256,9 @@ class Sim:
 
     # ------------------------------------------------------------------ rounds
     def reset_round(self):
+        self.bite.reset()
+        if not self.P["dmgCarry"] or self.damage.ko["h"] or self.damage.ko["o"]:
+            self.damage.repair()
         if self._reset_sig() != self._built_sig:
             self.build()
         elif self.P["autoCal"] and getattr(self, "cal_dirty", False):
@@ -292,6 +303,7 @@ class Sim:
         self.flipped = self.oflipped = False
         self.inverted = {"h": False, "o": False}
         self.last_pair = {}
+        self.last_wall = {"weapon": -1.0, "body": -1.0}
         self.first_contact = None
         self.round_events = 0
         self.round_over = False
@@ -382,7 +394,42 @@ class Sim:
             if self.P["autoReset"] and self.pending_reset < 0:
                 self.pending_reset = self.t + 0.35
 
+    WALL_GAP = {"weapon": 0.25, "body": 0.5}      # s without contact before the next touch counts as a new one
+    WALL_KEYS = {"weapon": "sWW", "body": "sBW"}
+
+    def _check_walls(self):
+        """Penalise our robot touching the cage: weapon on the wall (sWW) more than body/wedge/tires (sBW).
+        These are plain point deductions (rising edge per kind): they never end a round or count as round events."""
+        d = self.data
+        if d.ncon == 0:
+            return
+        g = d.contact.geom[:d.ncon]
+        w = self._wall[g]
+        hit = w[:, 0] ^ w[:, 1]
+        if not hit.any():
+            return
+        other = np.where(w[hit][:, 0], g[hit][:, 1], g[hit][:, 0])
+        mine = self._side[other] == 1
+        if not mine.any():
+            return
+        wpn = self._wpn[other[mine]]
+        st = self.stats[self.P["mode"]]
+        for kind, present in (("weapon", bool(wpn.any())), ("body", bool((~wpn).any()))):
+            if not present:
+                continue
+            new = self.t - self.last_wall[kind] > self.WALL_GAP[kind]
+            self.last_wall[kind] = self.t
+            pts = self.P[self.WALL_KEYS[kind]]
+            if new and pts != 0:
+                st["points"] += pts
+                key = f"{kind}>wall"
+                st["pev"][key] = st["pev"].get(key, 0) + 1
+                self.events.append({"t": self.t, "x": self.H["x"], "y": self.H["y"], "label": "WEAPON ON WALL" if kind == "weapon" else "WALL",
+                                    "pts": pts, "who": "them", "v": 0.0, "push": 0.0, "wow": False, "J": 0.0})
+                self.events = self.events[-8:]
+
     def _check_hits(self):
+        self._check_walls()
         dealt, taken, wow, bump = self._contacts()
         st = self.stats[self.P["mode"]]
         pre = self.hist[-1]                      # last record: before this physics step's impulse
@@ -414,6 +461,44 @@ class Sim:
                     self.round_hit = True
                     st["ttfh"].append(self.t - self.round_start)
         self._check_taken(taken, bump, dealt, st, H, O)
+
+    def _check_bites(self):
+        """Weapon bite (damage.Bite) and the damage it does (damage.Damage)."""
+        if not self.P["bite"] or not self.bite.slots:
+            return
+        for ev in self.bite.check(self.t, self.P, self._qv_pre):
+            self._on_bite(ev)
+
+    def _on_bite(self, ev):
+        st = self.stats[self.P["mode"]]
+        ours = ev["att"] == "h"
+        dmg, effects = self.damage.hit(ev["tgt"], ev["geom"], ev["E"]) if self.P["dmg"] else (0.0, [])
+        if ours:
+            st["bites"] += 1
+            st["dmg"] += dmg
+        else:
+            st["bitesTaken"] += 1
+            st["dmgTaken"] += dmg
+        x, y = px_from_world(ev["pos"][0], ev["pos"][1])
+        label = f"BITE {ev['bite']:.0f} mm, {ev['E']:.0f} J" + "".join(
+            f", {e.upper()} DESTROYED" if e.startswith("wheel") else "" for e in effects)
+        if ev["f"] >= 0.25 or effects:                  # label real catches, not every nibble of a grind
+            self.events.append({"t": self.t, "x": x, "y": y, "label": label, "pts": None, "who": "us" if ours else "them",
+                                "v": 0.0, "push": 0.0, "wow": False, "J": 0.0, "bite": ev["bite"], "E": ev["E"], "dmg": dmg})
+        if "KO" in effects:
+            pts = self.P["sKO"] if ours else self.P["sKOd"]
+            st["kos" if ours else "kod"] += 1
+            st["points"] += pts
+            key = "KO" if ours else "KO'd"
+            st["pev"][key] = st["pev"].get(key, 0) + 1
+            self.events.append({"t": self.t, "x": x, "y": y, "label": "KNOCKOUT" if ours else "WE'RE KNOCKED OUT", "pts": pts,
+                                "who": "us" if ours else "them", "v": 0.0, "push": 0.0, "wow": False, "J": 0.0})
+            if not self.round_over:
+                self.round_over = True
+                st["scored_rounds"] += 1
+            if self.P["autoReset"] and self.pending_reset < 0:
+                self.pending_reset = self.t + 1.0
+        self.events = self.events[-8:]
 
     def _check_taken(self, taken, bump, dealt, st, H, O):
         if taken:
@@ -510,6 +595,9 @@ class Sim:
                 d.ctrl[a[f"{sl}_weapon"]] = self.arm_u(sl)
         for sl, spec in (("h", self.hspec), ("o", self.ospec)):
             d.ctrl[a[f"{sl}_flywheel"]] = M.weapon_u(spec, self.P[f"{sl}Fly"], "flywheel") if M.has_flywheel(spec) else 0.0
+            if self.P["dmg"] and self.damage.ko[sl]:     # knocked out: dead in the water
+                for k in ("drive_l", "drive_r", "weapon", "flywheel"):
+                    d.ctrl[a[f"{sl}_{k}"]] = 0.0
 
     def gyro_cancel(self, sl, S) -> float | None:
         """Share of the weapon's angular momentum the counter-rotating flywheel cancels (None: no flywheel)."""
@@ -548,13 +636,17 @@ class Sim:
             n = max(1, int(round(REC_DT / dt)))
             if self.near:
                 for _k in range(n):
+                    self._qv_pre = d.qvel.copy()
                     T.step(m, d, self.tires)
                     self.t += dt
                     self._check_hits()
+                    self._check_bites()
             else:
+                self._qv_pre = None
                 T.step(m, d, self.tires, n)
                 self.t += n * dt
                 self._check_hits()
+                self._check_bites()
             self._record()
             self._track_energy()
             st = self.stats[P["mode"]]
@@ -586,6 +678,7 @@ class Sim:
                     "o": self.inverted["o"] and self.P["opp"] != "keyboard"},
             "events": self.events, "stats": self.stats,
             "cal": {"speed": self.P["calSpeed"], "spin": self.P["calSpin"]},
+            "dmg": self.damage.snapshot() if self.P["dmg"] else None,
             "roundEvents": self.round_events, "roundOver": self.round_over, "pvp": self.pvp(),
             "pad": {k: v is not None and time.monotonic() - v[2] <= self.PAD_TIMEOUT for k, v in self.pad.items()},
             "modelVersion": self.model_version, "arenaFt": 2 * ARENA_HALF / M.FT,

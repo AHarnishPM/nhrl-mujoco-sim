@@ -402,7 +402,7 @@ def main(stl):
         "weapon": {"type": "vertical", "axle": axle_b.round(5).tolist(), "axis": [0, -1, 0],
                    "mass": round(Mw * 1e-3, 4),
                    "inertia": [[float(Iw_b[r, c]) for c in range(3)] for r in range(3)],
-                   "tip_r": round(tip_r, 4), "half_width": round(0.1875 * IN, 5),
+                   "tip_r": round(tip_r, 4), "teeth": 1, "half_width": round(0.1875 * IN, 5),
                    "hulls": hulls["weapon"], "visual_parts": weapon_parts,
                    "kv": 880, "R": 0.034, "ilim": 120, "ratio": 1.43, "drag": 10.6, "competition": 0.6,
                    "throttle_map": [[0.0, 0.0], [0.5, 0.795], [0.6, 0.82], [0.7, 0.964], [0.8, 1.0], [1.0, 1.0]],

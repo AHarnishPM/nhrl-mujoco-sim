@@ -186,6 +186,7 @@
    ]
   ],
   "tip_r": 0.045,
+  "teeth": 2,
   "half_width": 0.035,
   "hulls": [
    "col_disk0",

@@ -126,7 +126,10 @@ class Runner:
                 self.sim.reset_round()
             elif name == "resetStats":
                 self.sim.stats = new_stats()
+                self.sim.damage.repair()
                 self.sim.reset_round()
+            elif name == "repair":
+                self.sim.damage.repair()
             elif name == "pause":
                 self.paused = not self.paused
             elif name == "recalibrate":

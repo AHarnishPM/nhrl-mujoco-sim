@@ -58,6 +58,17 @@ SPEC: list[dict] = [
     {"key": "spunUp", "type": "bool", "label": "Start rounds with weapons already at speed", "default": True},
     {"key": "wpnFloor", "type": "bool", "label": "Weapon can strike the floor", "default": True, "apply": "reset"},
 
+    {"sec": "Weapon bite & damage"},
+    {"key": "bite", "type": "bool", "label": "Bite: a tooth that catches throws the target (impulse along the tooth); off = MuJoCo's soft contact only", "default": True},
+    {"key": "biteK", "type": "float", "label": "Full-bite strength: share of the impulse that would stop the tooth dead (estimate)", "min": 0, "max": 1, "step": 0.01, "default": 0.3},
+    {"key": "biteFull", "type": "float", "label": "Bite depth for a full catch (mm; bite = closing speed × time between teeth)", "min": 0.5, "max": 30, "step": 0.5, "default": 5},
+    {"key": "biteMin", "type": "float", "label": "Bite depth below which the tooth just skims (mm)", "min": 0, "max": 10, "step": 0.1, "default": 0.5},
+    {"key": "dmg", "type": "bool", "label": "Damage: hits wear down hit points and wheels; at zero the robot is knocked out (no weapons damage)", "default": True},
+    {"key": "hpMul", "type": "float", "label": "Toughness: hit points × (3 lb 600 J, 12 lb 6000 J of absorbed hit energy; estimate)", "min": 0.1, "max": 5, "step": 0.05, "default": 1.0},
+    {"key": "wheelHP", "type": "float", "label": "Wheel hit points (share of the robot's); a wheel at zero loses all grip", "min": 0.02, "max": 1, "step": 0.01, "default": 0.15},
+    {"key": "dmgWedge", "type": "float", "label": "Damage from hits on wedges / forks (× a body hit)", "min": 0, "max": 1, "step": 0.05, "default": 0.4},
+    {"key": "dmgCarry", "type": "bool", "label": "Damage carries over between rounds (repaired after a KO, Reset stats or Repair)", "default": True},
+
     {"sec": "Logic options & PID gains (current / intercept)"},
     {"key": "pnProfiles", "type": "bool", "label": "Load the PN profile for our robot + arena when either changes", "default": True},
     {"key": "recovery", "type": "bool", "label": "Recovery / wall-escape logic (can_recover)", "default": True},
@@ -102,6 +113,10 @@ SPEC: list[dict] = [
     {"key": "sEB", "type": "float", "label": "Our wedge → their body", "min": -2, "max": 2, "step": 0.05, "default": 0.25},
     {"key": "sTB", "type": "float", "label": "Their weapon → our body", "min": -2, "max": 2, "step": 0.05, "default": -1.0},
     {"key": "sTE", "type": "float", "label": "Their weapon → our wedge", "min": -2, "max": 2, "step": 0.05, "default": -0.5},
+    {"key": "sWW", "type": "float", "label": "Our weapon → wall (per hit, never ends a round)", "min": -2, "max": 2, "step": 0.05, "default": -0.5},
+    {"key": "sBW", "type": "float", "label": "Our body / wedge / tires → wall (per touch, never ends a round)", "min": -2, "max": 2, "step": 0.05, "default": -0.1},
+    {"key": "sKO", "type": "float", "label": "We knock them out (damage)", "min": -5, "max": 5, "step": 0.25, "default": 2.0},
+    {"key": "sKOd", "type": "float", "label": "We get knocked out (damage)", "min": -5, "max": 5, "step": 0.25, "default": -2.0},
     {"key": "roundEvents", "type": "float", "label": "Scoring events per round (N)", "min": 1, "max": 5, "step": 1, "default": 2},
 
 
@@ -229,7 +244,7 @@ def pn_profile(robot: str, arena: str) -> dict:
     return {k: coerce(k, d[k]) for k in PN_PROFILE_KEYS if k in d}
 
 
-SCORING_KEYS = ("sWB", "sWC", "sEE", "sEB", "sTB", "sTE")
+SCORING_KEYS = ("sWB", "sWC", "sEE", "sEB", "sTB", "sTE", "sWW", "sBW", "sKO", "sKOd")
 
 
 def robot_scoring(robot: str) -> dict:

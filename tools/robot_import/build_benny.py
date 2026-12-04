@@ -515,7 +515,7 @@ def main(step):
         "weapon": {"type": "vertical", "axle": axle_b.round(5).tolist(), "axis": [0, -1, 0],
                    "mass": round(Mw * 1e-3, 4),
                    "inertia": [[float(Iw_b[r, c]) for c in range(3)] for r in range(3)],
-                   "tip_r": round(tip_r, 4), "half_width": 0.09,
+                   "tip_r": round(tip_r, 4), "teeth": 2, "half_width": 0.09,
                    "hulls": hulls["weapon"], "visual_parts": wpn_vis,
                    "kv": 890, "R": 0.034, "ilim": 120, "ratio": 1.0, "drag": 21.6, "competition": 0.65,
                    "throttle_map": [[0.0, 0.0], [0.5, 0.597], [1.0, 1.0]],

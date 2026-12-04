@@ -498,7 +498,7 @@ def main(src):
         "weapon": {"type": "vertical", "axle": axle_b.round(5).tolist(), "axis": [0, -1, 0],
                    "mass": round(Mw * 1e-3, 4),
                    "inertia": [[float(Iw_b[r, c]) for c in range(3)] for r in range(3)],
-                   "tip_r": round(tip_r, 4), "half_width": round(float(blade[0]["mesh"].extents[0]) / 2e3, 4),
+                   "tip_r": round(tip_r, 4), "teeth": 2, "half_width": round(float(blade[0]["mesh"].extents[0]) / 2e3, 4),
                    "hulls": hulls["weapon"], "visual_parts": wpn_vis,
                    "kv": 910, "R": 0.067, "ilim": 100, "ratio": round(WPN_RATIO, 4), "drag": 10.8, "competition": 1.0,
                    "notes": "S7 beater bar (802.8 g, BOM) + PA6-CF pulley + screws on a 12 mm dead shaft. BadAss "

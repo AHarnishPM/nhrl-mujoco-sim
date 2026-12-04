@@ -523,6 +523,7 @@
    ]
   ],
   "tip_r": 0.0825,
+  "teeth": 1,
   "half_width": 0.0127,
   "hulls": [
    "col_blade00",

@@ -56,7 +56,7 @@ def run_one(params: dict, scen: tuple, seed: int, secs: float, timeout: float) -
     st = sim.stats[mode]
     return {"points": st["points"], "time": st["time"], "scored": st["scored_rounds"], "timeouts": timeouts,
             "tfs": sum(st["tfs"]), "ntfs": len(st["tfs"]), "pev": st["pev"], "hits": st["hits"], "taken": st["taken"],
-            "flips": st["flips"]}
+            "flips": st["flips"], "dmg": st["dmg"], "dmgTaken": st["dmgTaken"], "kos": st["kos"], "kod": st["kod"]}
 
 
 def _job(a):
@@ -75,8 +75,8 @@ def evaluate(params: dict, scenarios=SCENARIOS, seeds=(1, 2), secs=40.0, timeout
     agg: dict = {}
     for name, r in results:
         a = agg.setdefault(name, {"points": 0.0, "time": 0.0, "scored": 0, "timeouts": 0, "tfs": 0.0, "ntfs": 0, "pev": {},
-                                  "hits": 0, "taken": 0, "flips": 0})
-        for k in ("points", "time", "scored", "timeouts", "tfs", "ntfs", "hits", "taken", "flips"):
+                                  "hits": 0, "taken": 0, "flips": 0, "dmg": 0.0, "dmgTaken": 0.0, "kos": 0, "kod": 0})
+        for k in ("points", "time", "scored", "timeouts", "tfs", "ntfs", "hits", "taken", "flips", "dmg", "dmgTaken", "kos", "kod"):
             a[k] += r[k]
         for k, v in r["pev"].items():
             a["pev"][k] = a["pev"].get(k, 0) + v
@@ -85,7 +85,9 @@ def evaluate(params: dict, scenarios=SCENARIOS, seeds=(1, 2), secs=40.0, timeout
         rounds = a["scored"] + a["timeouts"]
         out[name] = {"points_per_min": a["points"] / (a["time"] / 60.0), "points_per_round": a["points"] / max(rounds, 1),
                      "first_score_s": a["tfs"] / a["ntfs"] if a["ntfs"] else None,
-                     "timeout_rate": a["timeouts"] / max(rounds, 1), "events": a["pev"], "flips": a["flips"]}
+                     "timeout_rate": a["timeouts"] / max(rounds, 1), "events": a["pev"], "flips": a["flips"],
+                     "dmg_per_min": a["dmg"] / (a["time"] / 60.0), "dmg_taken_per_min": a["dmgTaken"] / (a["time"] / 60.0),
+                     "kos": a["kos"], "kod": a["kod"]}
     out["score"] = sum(v["points_per_min"] for k, v in out.items()) / len(agg)
     return out
 
@@ -93,13 +95,14 @@ def evaluate(params: dict, scenarios=SCENARIOS, seeds=(1, 2), secs=40.0, timeout
 def print_table(res: dict, title: str = ""):
     if title:
         print(f"\n== {title}")
-    print(f"{'scenario':16s}{'pts/min':>8s}{'pts/round':>10s}{'1st score':>10s}{'timeouts':>9s}  events")
+    print(f"{'scenario':16s}{'pts/min':>8s}{'pts/round':>10s}{'1st score':>10s}{'timeouts':>9s}{'dmg J/min':>10s}{'taken':>7s}{'KO':>4s}{'KOd':>4s}  events")
     for name, r in res.items():
         if name == "score":
             continue
         fs = f"{r['first_score_s']:.2f}" if r["first_score_s"] is not None else "—"
         ev = ", ".join(f"{k} {v}" for k, v in sorted(r["events"].items(), key=lambda kv: -kv[1]))
-        print(f"{name:16s}{r['points_per_min']:8.1f}{r['points_per_round']:10.2f}{fs:>10s}{r['timeout_rate'] * 100:8.0f}%  {ev}")
+        print(f"{name:16s}{r['points_per_min']:8.1f}{r['points_per_round']:10.2f}{fs:>10s}{r['timeout_rate'] * 100:8.0f}%"
+              f"{r['dmg_per_min']:10.0f}{r['dmg_taken_per_min']:7.0f}{r['kos']:4d}{r['kod']:4d}  {ev}")
     print(f"score (mean points/min): {res['score']:.2f}")
 
 

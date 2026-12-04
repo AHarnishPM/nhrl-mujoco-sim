@@ -87,6 +87,7 @@ hueysim/
                             MJCF builder build_xml(P), outline() for 2D drawing, weapon_u() throttle map
   sim.py                    Sim: build/apply_live/calibrate, camera model, control tick, contact scoring,
                             hit/flip/energy stats, adaptive timestep, snapshot() for the UI
+  damage.py                 weapon bite (impulse per tooth catch) + damage (hit points, wheels, KO)
   control.py                Python port of the team's ram_ram (PID, Estimator, Ram: legacy/pn/intercept)
   opponents.py              scripted opponents + keyboard_command() (PVP-aware)
   server.py                 stdlib ThreadingHTTPServer: UI, /state, /param, /keys, /action, /config,
@@ -206,10 +207,12 @@ INSTALL.md, README.md, requirements*.txt
       `range` (deg, the servo hard stops), `control: "servo"`, `servo` {`stall_torque` N·m,
       `speed_s_per_60`, `band_deg`, `armature`, `damping`}, `sign_y` (2D drawing).
     - `axle` and `axis` are in the body frame. `[0,-1,0]` means the front of the blade goes up.
-    - Mass properties: `mass`, `inertia` (3×3 about the axle), `tip_r`, `half_width`.
+    - Mass properties: `mass`, `inertia` (3×3 about the axle), `tip_r`, `teeth` (teeth reaching tip_r:
+      Apollo/Jörm 1, the rest 2; drives the bite depth), `half_width`.
     - Geometry: `hulls` (in the weapon body frame, origin at the axle) and `mesh`.
     - Motor: `kv`, `R`, `ilim`, `ratio`, `drag`, and optionally `throttle_map`.
   - Optional `team_marker_r` (disc radius, default 0.022 m).
+  - Optional `hp_j`: hit points (J of absorbed hit energy); default by class, 3 lb 600 / 12 lb 6000.
   - Optional `sliders` (`[{name, pos, radius}]`, body frame: sphere centre): floor sliders, friction from
     `sliderMu` via `tires.py`.
   - Optional `flywheel` (Beater): `axle`, `axis` (opposite the weapon's), `mass`, `inertia`,
@@ -271,6 +274,28 @@ INSTALL.md, README.md, requirements*.txt
 - **Scoring is contact-type based** (section 8). Hit detection uses the contact point and parts, a
   new-contact rising edge (≥ 50 ms gap) and pre-impact velocities from history. An old "hit" check
   also required closing speed > 1.5 ft/s, which stopped grinding/pushing from being counted as hits.
+- **Weapon bite + damage (`hueysim/damage.py`, Dec 2026).** Aaron asked for "more bite" and damage after
+  all. The impact-physics caveat in section 1 still holds (no armour compression); these are tunable
+  models, not first-principles physics.
+  - Why: the tooth moves 6–15 mm per step, so it can't catch edges. Measured baseline (stock scenarios):
+    the weapon lost 12–39% of its energy per hit (median), but only 3–8% of that reached the target as
+    motion; the soft contact ate the rest.
+  - Bite: per tooth pass (T = 2π/(ω·teeth)) while the weapon touches the other robot, bite = radial
+    closing speed into the weapon circle (relative to the attacker chassis, using **qvel from before the
+    step**, because that step's soft contact has already shoved the target) × T. bite < `biteMin` = skim
+    (soft contact as before). Else impulse λ = `biteK`·f·λ_plastic along the tooth's relative velocity at
+    the contact, through G = J_weapon − J_target and M⁻¹ (mj_solveM), so the weapon slows, the target flies
+    and the attacker recoils, with momentum conserved. On a catch qvel is reset to the pre-step value first, and
+    the weapon geoms' contype/conaffinity go to 0 for 0.6 T (restored by `Bite.reset()` at every round
+    reset). Arms/lifters don't bite.
+  - Result (median per hit, off → on): Apollo vz 1.4 → 4.2 m/s, rpm drop 22 → 39%; Benny vz 1.9 → 2.6 m/s;
+    Bink opp flips/min 2.3 → 6.8. Target KE stays ~5–10% of the weapon energy lost: that's correct for a
+    light tooth into a heavy robot (the rest is the "damage" energy). No measurable slowdown.
+  - Damage: E = λ·v − ½λ²·w (energy the impulse dissipates) → body HP (×`dmgWedge` 0.4 on wedges), wheel
+    HP (`wheelHP` share; at 0 → `Tires.mu_scale` 0 for that tire: no grip), weapon → nothing (Aaron: weapons
+    work until they break; don't model weapon damage or rpm loss). HP 0 → KO: all ctrl 0, round over,
+    `sKO`/`sKOd`. `dmgCarry` keeps HP across rounds until a KO / Reset stats / Repair.
+  - All estimates: `biteK` 0.3, `biteFull` 5 mm, `biteMin` 0.5 mm, HP 600/6000 J, wheel 15%, wedge 0.4.
 - **Bugs already fixed** (don't reintroduce them):
   - Box opponent with a hidden spinning weapon (gyro slowed its turns). Weapon ctrl is now 0 when
     there's no weapon.
@@ -721,9 +746,10 @@ INSTALL.md, README.md, requirements*.txt
 
 - **Panel layout (Aaron's order, most-used first):** buttons + HUD stay on top; every section is a
   collapsible dropdown, closed by default except the first. Order: Arena & robots → Controllers (USB RC)
-  → Weapons → Logic options & PID → PN → Intercept → Estimation → Scoring → Stats → physics sections →
+  → Weapons → Weapon bite & damage → Logic options & PID → PN → Intercept → Estimation → Scoring → Stats → physics sections →
   Contact / step / camera / Sim → Keys & help. SPEC order sets the generated ones; `buildControls()`
   slots the static Controllers/Stats/Help blocks in and keeps open/closed state across rebuilds.
+- **Damage HUD:** hit-point bars, wheels lost and KO per robot; Stats has dmg/taken J/min and KOs; **Repair** button = `/action repair`.
 - **Panel:** sliders are auto-generated from `/spec`. "reset"-class params (robot types, arena,
   mass, wpnFloor) rebuild the model at the next reset. Changing robot or arena auto-resets.
 - **Keys:**
@@ -815,7 +841,9 @@ INSTALL.md, README.md, requirements*.txt
   (manual sliders exist), then gains retuned.
 - **Measure on the real robots:** pipeline latency, NHRL-floor tire μ, gyro-limited turn rate vs
   weapon power, top speeds. These are the inputs that move the optimal gains most.
-- **Impact/damage modelling** is deliberately out of scope (section 1).
+- **Bite/damage** (section 5) are on by default, so bench/tune scores aren't comparable with runs from
+  before them (including the Benny profile's 15.23 and the Bink numbers). Use a fresh tuning log or set `bite=false dmg=false`
+  to compare. Its numbers are estimates waiting on Aaron's playtest. Possible later step: a flip/KO-aware retune.
 
 ---------------------------------------------------------------------------------------------------
 

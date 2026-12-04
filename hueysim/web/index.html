@@ -58,7 +58,7 @@
   <h1>NHRL MuJoCo sim</h1>
 
   <div>
-    <button id="bReset">Reset round</button><button id="bStats">Reset stats</button><button id="bPause">Pause</button>
+    <button id="bReset">Reset round</button><button id="bStats">Reset stats</button><button id="bPause">Pause</button><button id="bRepair" title="Restore both robots' hit points and wheels">Repair</button>
     <button id="bSave">Save settings</button><button id="bLoad">Load settings</button><button id="bCal">Recalibrate</button>
     <input type="file" id="fileIn" accept=".json" style="display:none">
   </div>
@@ -165,6 +165,7 @@ async function loadSpec() {
 document.getElementById('bReset').onclick = e => { post('/action', { action: 'reset' }); trailH.length = trailO.length = 0; e.target.blur(); };
 document.getElementById('bStats').onclick = e => { post('/action', { action: 'resetStats' }); trailH.length = trailO.length = 0; e.target.blur(); };
 document.getElementById('bPause').onclick = e => { post('/action', { action: 'pause' }); e.target.blur(); };
+document.getElementById('bRepair').onclick = e => { post('/action', { action: 'repair' }).then(() => toast('Both robots repaired')); e.target.blur(); };
 document.getElementById('bCal').onclick = e => { post('/action', { action: 'recalibrate' }).then(() => toast('Recalibrated from physics')); e.target.blur(); };
 document.getElementById('bSave').onclick = async e => {
   const cfg = await fetch('/config').then(r => r.json());
@@ -302,7 +303,7 @@ function draw() {
     const col = f.who === 'them' ? `rgba(255,110,110,${1 - a})` : `rgba(255,212,121,${1 - a})`;
     ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(f.x, f.y, 10 + 50 * a, 0, 2 * Math.PI); ctx.stroke();
     ctx.fillStyle = col; ctx.font = 'bold 14px system-ui';
-    const txt = f.label ? `${f.label} ${f.pts > 0 ? '+' : ''}${f.pts}` : (f.who === 'them' ? 'TAKEN' : `${f.wow ? 'WEAPON CLASH' : 'HIT'} ${f.v.toFixed(1)} ft/s`);
+    const txt = f.label ? (f.pts == null ? f.label : `${f.label} ${f.pts > 0 ? '+' : ''}${f.pts}`) : (f.who === 'them' ? 'TAKEN' : `${f.wow ? 'WEAPON CLASH' : 'HIT'} ${f.v.toFixed(1)} ft/s`);
     ctx.fillText(txt, f.x + 14, f.y - 14 - 20 * a);
   }
   if (S.paused) { ctx.fillStyle = '#000a'; ctx.fillRect(0, 0, ARENA, ARENA); ctx.fillStyle = '#fff'; ctx.font = 'bold 28px system-ui'; ctx.fillText('PAUSED', ARENA / 2 - 60, ARENA / 2); }
@@ -323,14 +324,21 @@ function updateHud() {
   s += `cal   top ${f(S.cal.speed)} ft/s  spin ${f(S.cal.spin, 0)}°/s   physics step ${S.near ? 'fine (near)' : 'normal'}\n`;
   s += `round score events ${S.roundEvents}${S.roundOver ? ' (round over)' : ''}   points ${st.points.toFixed(2)}\n`;
   s += `hits ${st.hits}  taken ${st.taken}  clashes ${st.wow}  we flipped ${st.flips}  they flipped ${st.oflips}`;
+  if (S.dmg) {
+    const bar = b => { const n = Math.round(10 * b.hp / b.max); return '█'.repeat(n) + '░'.repeat(10 - n); };
+    const lost = b => Object.entries(b.wheels).filter(([, v]) => v <= 0).map(([k]) => k);
+    const line = (nm, b) => { const l = lost(b); return `\n${nm} HP ${bar(b)} ${f(b.hp, 0)}/${b.max.toFixed(0)} J${b.ko ? '  KNOCKED OUT' : ''}${l.length ? '  wheels lost: ' + l.join(' ') : ''}`; };
+    s += line('ours', S.dmg.h) + line('opp ', S.dmg.o);
+    s += `\nbites ${st.bites} (${st.dmg.toFixed(0)} J)  taken ${st.bitesTaken} (${st.dmgTaken.toFixed(0)} J)  KOs ${st.kos}  KO'd ${st.kod}`;
+  }
   document.getElementById('hud').textContent = s;
 }
 function updateStats() {
-  let h = '<tr><th>Mode</th><th>time s</th><th>points</th><th>pts/min</th><th>rounds</th><th>1st score</th><th>hits</th><th>taken</th></tr>';
+  let h = '<tr><th>Mode</th><th>time s</th><th>points</th><th>pts/min</th><th>rounds</th><th>1st score</th><th>hits</th><th>taken</th><th>dmg J/min</th><th>taken J/min</th><th>KOs</th><th>KO&#39;d</th></tr>';
   for (const m in MODES) {
     const s = S.stats[m], avg = s.ttfh.length ? (s.ttfh.reduce((a, b) => a + b, 0) / s.ttfh.length).toFixed(2) : '—';
     const fs = s.tfs.length ? (s.tfs.reduce((a, b) => a + b, 0) / s.tfs.length).toFixed(2) : '—';
-    h += `<tr class="${m === S.mode ? 'active' : ''}"><td>${MODES[m]}</td><td>${s.time.toFixed(0)}</td><td>${s.points.toFixed(2)}</td><td>${s.time > 1 ? (s.points / s.time * 60).toFixed(1) : '—'}</td><td>${s.scored_rounds}</td><td>${fs}</td><td>${s.hits}</td><td>${s.taken}</td></tr>`;
+    h += `<tr class="${m === S.mode ? 'active' : ''}"><td>${MODES[m]}</td><td>${s.time.toFixed(0)}</td><td>${s.points.toFixed(2)}</td><td>${s.time > 1 ? (s.points / s.time * 60).toFixed(1) : '—'}</td><td>${s.scored_rounds}</td><td>${fs}</td><td>${s.hits}</td><td>${s.taken}</td><td>${s.time > 1 ? (s.dmg / s.time * 60).toFixed(0) : '—'}</td><td>${s.time > 1 ? (s.dmgTaken / s.time * 60).toFixed(0) : '—'}</td><td>${s.kos}</td><td>${s.kod}</td></tr>`;
   }
   document.getElementById('stats').innerHTML = h;
 }

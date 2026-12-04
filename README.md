@@ -307,9 +307,34 @@ No PN profile is trained for it yet.
 | Tires | Floor friction is computed outside MuJoCo's contact solver (`hueysim/tires.py`): regularised Coulomb with a friction ellipse, so skids don't chatter. Titanium cleats grip harder while the teeth are set in the wood and keep most of it while sliding (Contact sliders; estimates) | tested |
 | Physics step | Implicit integrator, 0.2 ms apart and 0.1 ms near contact. Larger steps make the gyro numerically unstable | tested |
 
-**Not accurate:** what a weapon hit does to the target. There's no armor compression or
-deformation, so treat hits as "the weapon made contact" events and don't read much into
-launch heights or the energy-per-hit numbers.
+### Weapon bite and damage (section "Weapon bite & damage")
+
+A spinner's tooth moves 6–15 mm per physics step (Benny ~61 m/s at the tip, Apollo ~150 m/s), so
+MuJoCo's soft contact can't catch an armour edge the way a real tooth does: hits just shoved the
+target. `hueysim/damage.py` adds two layers on top. Both are on by default and each has an off switch.
+
+- **Bite.** Each time a tooth comes round while the weapon touches the other robot, bite depth =
+  how fast the target closes into the weapon's circle × the time between teeth (robot.json
+  `weapon.teeth`: Apollo and Jörmungandr 1, the rest 2). Under `biteMin` (0.5 mm) the tooth skims and
+  the soft contact handles it as before. Otherwise it catches: one impulse along the tooth's path, a
+  share of the impulse that would stop the tooth dead (`biteK` 0.3 at a full bite of `biteFull`
+  5 mm, less for shallower bites). It goes through the full inertia of both robots, so the weapon
+  slows, the target is thrown along the tooth's path and the attacker recoils, with momentum
+  conserved. That catch replaces the soft contact for that strike.
+- **Damage.** The energy a catch absorbs comes off what the tooth hit: hit points for the body
+  (600 J for a 3 lb robot, 6000 J for a 12 lb one, × `hpMul`; robot.json `hp_j` overrides), ×0.4 on
+  wedges and forks, a wheel's own hit points (15% of the robot's) for a wheel, which then loses all
+  grip. Hits on a weapon do no damage (weapons work until they break, and breaking isn't modelled).
+  At zero hit points the robot is knocked out (no power); scoring `sKO` +2 / `sKOd` −2. Damage carries
+  across rounds until a KO, **Reset stats** or **Repair**.
+
+Measured on the stock scenarios (median per hit, before → after): Apollo throws the target
+upward at 1.4 → 4.2 m/s (about 3 ft) with a 22 → 39% rpm drop; Benny 1.9 → 2.6 m/s (max 8);
+Bink's opponents flip 2.3 → 6.8 times a minute. No measurable slowdown.
+
+**All of these numbers are estimates** (`biteK`, the bite depths, hit points, the wedge factor).
+There's still no armour compression, so tune them by feel and against match video, not from
+first principles.
 
 ## What the physics says about Bink's driving (check these against the real robot)
 
@@ -393,6 +418,7 @@ hueysim/model.py         robot registry, arenas, MJCF builder, motor/ESC/battery
 hueysim/control.py       ram_ram port + PN + intercept + estimator
 hueysim/opponents.py     keyboard + scripted opponents
 hueysim/sim.py           physics loop, adaptive timestep, camera model, hit stats, calibration
+hueysim/damage.py        weapon bite impulses + hit points / wheel damage / KOs
 hueysim/server.py        real-time runner + HTTP API for the panel
 hueysim/web/index.html   the control panel (2D canvas + three.js 3D view)
 hueysim/web/vendor/      three.js 0.170 (MIT), served locally so it works offline
