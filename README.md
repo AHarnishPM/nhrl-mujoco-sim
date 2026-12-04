@@ -305,7 +305,7 @@ No PN profile is trained for it yet.
 | Gyro | Not hand-coded: it comes from the rigid-body dynamics of the spinning weapon on the chassis | — |
 | Cage | ¾" plywood floor with Behr Pro i300 dead-flat latex; LEGO tire μ slider (default 0.8, an estimate). Closed box (walls + roof), as the real cages are | NHRL wiki |
 | Tires | Floor friction is computed outside MuJoCo's contact solver (`hueysim/tires.py`): regularised Coulomb with a friction ellipse, so skids don't chatter. Titanium cleats grip harder while the teeth are set in the wood and keep most of it while sliding (Contact sliders; estimates) | tested |
-| Physics step | Implicit integrator, 0.2 ms apart and 0.1 ms near contact. Larger steps make the gyro numerically unstable | tested |
+| Physics step | Implicit integrator, 0.2 ms normally; 0.1 ms while a spinning weapon (> ~500 rpm) can reach the other robot (within `nearDist` and the tooth circle within 5 cm of the other robot's collision bounding spheres; `fineSpin` off = whenever the robots are within `nearDist`). Pushing, lifting and arm fights stay at 0.2 ms, about 2× faster. Larger steps make the gyro numerically unstable | tested |
 
 ### Weapon bite and damage (section "Weapon bite & damage")
 

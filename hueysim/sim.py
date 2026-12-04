@@ -112,12 +112,24 @@ class Sim:
         for g, nm in enumerate(names):
             if nm.startswith("wall_") or nm == "roof":
                 self._wall[g] = True
+        # Contact pairs the hit/wall bookkeeping cares about (ours-theirs, or ours-wall), as one lookup table, so
+        # each physics step filters the contact list with a single index and loops over the few that matter.
+        sd, wl = self._side, self._wall
+        rr = (sd[:, None] * sd[None, :]) == 2
+        ow = (wl[:, None] & (sd[None, :] == 1)) | ((sd[:, None] == 1) & wl[None, :])
+        self._interest = rr | ow
+        self._side_l, self._wpn_l, self._part_l, self._wall_l = sd.tolist(), self._wpn.tolist(), self._part.tolist(), wl.tolist()
         self.I_wpn = M.weapon_inertia_axial(self.hspec)
         self.I_spin = {sl: (M.weapon_inertia_axial(sp), M.flywheel_inertia_axial(sp))
                        for sl, sp in (("h", self.hspec), ("o", self.ospec))}
         self.h_cam, self.h_half_len, self.h_half_w = M.footprint(self.hspec)
         self.o_cam, self.o_half_len, self.o_half_w = M.footprint(self.ospec)
         self.contact_px = (self.h_half_len + self.o_half_len) * PX_PER_M   # camera-centre distance at front contact
+        # spinning weapons (not arms / lifters): the fine timestep is only needed while one can reach the other robot
+        self._spin = {sl: (m.joint(f"{sl}_wpn_j").id, float(sp["weapon"]["tip_r"]), wdof)
+                      for sl, sp, wdof in (("h", self.hspec, self.h_wdof), ("o", self.ospec, self.o_wdof))
+                      if M.has_weapon(sp) and not M.is_arm(sp)}
+        self._cgeoms = {"h": np.array(sorted(self.h_geoms), dtype=int), "o": np.array(sorted(self.o_geoms), dtype=int)}
         self.bite = DMG.Bite(self)
         self.damage = DMG.Damage(self)
         self._built_sig = self._reset_sig()
@@ -330,35 +342,48 @@ class Sim:
         return {"huey": huey, "enemy": enemy}
 
     # ------------------------------------------------------------------ contacts & hits
-    def _contacts(self):
-        """Classify current robot-robot contacts (vectorised over the contact list)."""
+    def _scan_contacts(self):
+        """One pass over this step's contacts: robot-robot contacts (classified) and our robot on the cage.
+        Returns (dealt, taken, wow, bump, pairs, wall_weapon, wall_body); sets self._wcontact."""
         d = self.data
         self._wcontact = False
-        if d.ncon == 0:
-            return False, False, False, False
-        g = d.contact.geom[:d.ncon]
-        side = self._side[g]                     # 1 = ours, 2 = theirs, 0 = other
-        pair = (side[:, 0] * side[:, 1]) == 2
-        if not pair.any():
-            return False, False, False, False
-        g = g[pair]
-        ours = np.where(side[pair][:, 0] == 1, g[:, 0], g[:, 1])
-        theirs = np.where(side[pair][:, 0] == 1, g[:, 1], g[:, 0])
-        self._log_contact_types(self._part[ours], self._part[theirs])
-        ow, tw = self._wpn[ours], self._wpn[theirs]
-        dealt = bool(ow.any())
-        wow = bool((ow & tw).any())
-        taken = bool((~ow & tw).any())
-        bump = bool((~ow & ~tw).any())
-        self._wcontact = dealt or bool(tw.any())          # either weapon on the other robot: bites possible
-        return dealt, taken, wow, bump
+        n = d.ncon
+        if n == 0:
+            return False, False, False, False, (), False, False
+        g = d.contact.geom[:n]
+        idx = np.flatnonzero(self._interest[g[:, 0], g[:, 1]])
+        if idx.size == 0:
+            return False, False, False, False, (), False, False
+        side, wpn, part, wall = self._side_l, self._wpn_l, self._part_l, self._wall_l
+        dealt = taken = wow = bump = tw_any = ww = wb = False
+        pairs = set()
+        for a, b in g[idx].tolist():
+            if wall[a] or wall[b]:
+                if wpn[b if wall[a] else a]:
+                    ww = True
+                else:
+                    wb = True
+                continue
+            ours, theirs = (a, b) if side[a] == 1 else (b, a)
+            ow, tw = wpn[ours], wpn[theirs]
+            pairs.add((part[ours], part[theirs]))
+            if ow:
+                dealt = True
+                wow = wow or tw
+            elif tw:
+                taken = True
+            else:
+                bump = True
+            tw_any = tw_any or tw
+        self._wcontact = dealt or tw_any                 # either weapon on the other robot: bites possible
+        return dealt, taken, wow, bump, pairs, ww, wb
 
     PART_NAMES = ("body", "wedge", "weapon")
 
-    def _log_contact_types(self, op, tp):
+    def _log_contact_types(self, pairs):
         """Count new contact events by (our part, their part); remember the first contact of each round."""
         st = self.stats[self.P["mode"]]
-        for a, b in set(zip(op.tolist(), tp.tolist())):
+        for a, b in pairs:
             key = f"{self.PART_NAMES[a]}>{self.PART_NAMES[b]}"
             if self.t - self.last_pair.get(key, -1.0) > 0.05:
                 st["cm"][key] = st["cm"].get(key, 0) + 1
@@ -400,24 +425,13 @@ class Sim:
     WALL_GAP = {"weapon": 0.25, "body": 0.5}      # s without contact before the next touch counts as a new one
     WALL_KEYS = {"weapon": "sWW", "body": "sBW"}
 
-    def _check_walls(self):
+    def _check_walls(self, ww, wb):
         """Penalise our robot touching the cage: weapon on the wall (sWW) more than body/wedge/tires (sBW).
         These are plain point deductions (rising edge per kind): they never end a round or count as round events."""
-        d = self.data
-        if d.ncon == 0:
+        if not (ww or wb):
             return
-        g = d.contact.geom[:d.ncon]
-        w = self._wall[g]
-        hit = w[:, 0] ^ w[:, 1]
-        if not hit.any():
-            return
-        other = np.where(w[hit][:, 0], g[hit][:, 1], g[hit][:, 0])
-        mine = self._side[other] == 1
-        if not mine.any():
-            return
-        wpn = self._wpn[other[mine]]
         st = self.stats[self.P["mode"]]
-        for kind, present in (("weapon", bool(wpn.any())), ("body", bool((~wpn).any()))):
+        for kind, present in (("weapon", ww), ("body", wb)):
             if not present:
                 continue
             new = self.t - self.last_wall[kind] > self.WALL_GAP[kind]
@@ -432,8 +446,10 @@ class Sim:
                 self.events = self.events[-8:]
 
     def _check_hits(self):
-        self._check_walls()
-        dealt, taken, wow, bump = self._contacts()
+        dealt, taken, wow, bump, pairs, ww, wb = self._scan_contacts()
+        self._check_walls(ww, wb)
+        if pairs:
+            self._log_contact_types(pairs)
         st = self.stats[self.P["mode"]]
         pre = self.hist[-1]                      # last record: before this physics step's impulse
         H, O = self.H, self.O
@@ -613,6 +629,23 @@ class Sim:
             return None
         return If * S["fly"] / (Iw * S["wpn"])
 
+    SPIN_FINE = 50.0       # rad/s (~500 rpm): a weapon slower than this doesn't need the fine step
+    FINE_MARGIN = 0.05     # m of slack beyond the tooth circle (the decision holds for a 1 ms record period)
+
+    def _spinner_in_reach(self) -> bool:
+        """True if a spinning weapon's tooth circle comes within FINE_MARGIN of the other robot's collision
+        geoms (their bounding spheres: conservative). Fast teeth need the 0.1 ms step to catch edges
+        instead of passing through them; pushing, lifting and arm contact don't."""
+        d = self.data
+        for sl, (j, tip, wdof) in self._spin.items():
+            if abs(float(d.qvel[wdof])) < self.SPIN_FINE:
+                continue
+            g = self._cgeoms["o" if sl == "h" else "h"]
+            gap = np.linalg.norm(d.geom_xpos[g] - d.xanchor[j], axis=1) - self.model.geom_rbound[g]
+            if float(gap.min()) < tip + self.FINE_MARGIN:
+                return True
+        return False
+
     def step(self, secs: float):
         """Advance the simulation by `secs` of sim time (in 1 ms record periods)."""
         m, d, P = self.model, self.data, self.P
@@ -636,7 +669,7 @@ class Sim:
                     self.opp_cmd = self.invert_lr(*self.opp_cmd)
             self._apply_ctrl()
             dist = math.hypot(d.xpos[self.hid][0] - d.xpos[self.oid][0], d.xpos[self.hid][1] - d.xpos[self.oid][1])
-            self.near = dist < P["nearDist"] * M.FT
+            self.near = dist < P["nearDist"] * M.FT and (not P["fineSpin"] or self._spinner_in_reach())
             dt = (P["dtNear"] if self.near else P["dtFar"]) / 1000.0
             m.opt.timestep = dt
             n = max(1, int(round(REC_DT / dt)))

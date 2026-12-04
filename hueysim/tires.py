@@ -273,7 +273,7 @@ class Tires:
 
     def _sliders(self, d, dt: float, n: int):
         """Coulomb friction for the floor sliders, on their chassis (same lag and backward-Euler as the tires)."""
-        out = {r: np.zeros(6) for r in self.sb_arr.tolist()}
+        out = {r: [0.0] * 6 for r in self.sb_arr.tolist()}
         if n:
             C = d.contact
             geom = C.geom[:n]
@@ -284,18 +284,24 @@ class Tires:
                 if N <= 0.0:
                     continue
                 r, va = self.sroot[g], self.svadr[g]
-                R = d.xmat[r].reshape(3, 3)
-                v6 = d.qvel[va:va + 6]
-                w = R @ v6[3:6]
-                p = C.pos[i]
-                v = v6[:3] + np.cross(w, p - d.xpos[r])
-                vx, vy = float(v[0]), float(v[1])
+                R = d.xmat[r].tolist()                          # plain floats: np.cross on 3-vectors costs ~20 us
+                v0, v1, v2, a0, a1, a2 = d.qvel[va:va + 6].tolist()
+                wx = R[0] * a0 + R[1] * a1 + R[2] * a2          # angular velocity, body -> world
+                wy = R[3] * a0 + R[4] * a1 + R[5] * a2
+                wz = R[6] * a0 + R[7] * a1 + R[8] * a2
+                px, py, pz = C.pos[i].tolist()
+                ox, oy, oz = d.xpos[r].tolist()
+                rx, ry, rz = px - ox, py - oy, pz - oz
+                vx = v0 + wy * rz - wz * ry                     # v + w x r (x, y)
+                vy = v1 + wz * rx - wx * rz
                 c = N * self.slider_mu / math.sqrt(vx * vx + vy * vy + self.creep * self.creep)
                 k = 1.0 / (1.0 + 2.0 * c * dt * self.sminv[g] * len(self.sg))
-                F = np.array([-c * vx * k, -c * vy * k, 0.0])
+                Fx, Fy = -c * vx * k, -c * vy * k
+                cx, cy, cz = d.xipos[r].tolist()
+                dx, dy, dz = px - cx, py - cy, pz - cz
                 o = out[r]
-                o[:3] += F
-                o[3:] += np.cross(p - d.xipos[r], F)
+                o[0] += Fx; o[1] += Fy
+                o[3] += -dz * Fy; o[4] += dz * Fx; o[5] += dx * Fy - dy * Fx     # (p - com) x F, Fz = 0
         for r, o in out.items():
             d.xfrc_applied[r] = o
 

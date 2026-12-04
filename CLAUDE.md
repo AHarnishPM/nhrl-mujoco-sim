@@ -230,7 +230,14 @@ INSTALL.md, README.md, requirements*.txt
 ## 5. Physics model — what's modelled and the lessons learned
 
 - **Integrator / step:** `implicit` integrator.
-  - Timestep is 0.2 ms when the robots are apart and 0.1 ms within `nearDist` (1.2 ft) of contact.
+  - Timestep is 0.2 ms when the robots are apart and 0.1 ms within `nearDist` (1.2 ft) of contact **while a
+    spinning weapon can reach the other robot** (`Sim._spinner_in_reach`: weapon > 50 rad/s and its tooth circle
+    within 5 cm of the other robot's collision-geom bounding spheres; checked every 1 ms; `fineSpin` = off restores
+    the old rule). Fast teeth need the fine step so they don't pass through plates; pushing, lifting (Nardo,
+    Mommy Issues) and arm contact run at 0.2 ms, about 2× faster (Dec 2026, Aaron reported lag when lifting).
+  - Per-step Python is kept lean: `_scan_contacts` filters the contact list with one lookup-table index
+    (`_interest`, ours-theirs and ours-wall pairs) and loops over the few left; `tires._sliders` uses scalar maths
+    (`np.cross` on 3-vectors costs ~20 µs in numpy 2.x: don't use it in per-step code).
   - **Above 0.2 ms the gyro goes numerically unstable.** An early "gyro instability" turned out to
     be a numerical artifact of `implicitfast` at 0.25 ms.
   - With these settings the sim runs at about real time with two robots.

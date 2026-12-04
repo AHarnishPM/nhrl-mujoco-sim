@@ -139,6 +139,7 @@ SPEC: list[dict] = [
     {"key": "dtFar", "type": "float", "label": "Timestep when robots are apart (ms; >0.2 makes the gyro unstable)", "min": 0.02, "max": 1.0, "step": 0.05, "default": 0.2},
     {"key": "dtNear", "type": "float", "label": "Timestep near contact (ms)", "min": 0.01, "max": 0.5, "step": 0.01, "default": 0.1},
     {"key": "nearDist", "type": "float", "label": "Switch to the fine timestep inside (ft)", "min": 0.5, "max": 3, "step": 0.1, "default": 1.2},
+    {"key": "fineSpin", "type": "bool", "label": "…and only while a spinning weapon can reach the other robot (off: whenever they're that close)", "default": True},
 
     {"sec": "Camera / sensing"},
     {"key": "fps", "type": "float", "label": "Control rate / camera fps", "min": 15, "max": 240, "step": 1, "default": 120},
