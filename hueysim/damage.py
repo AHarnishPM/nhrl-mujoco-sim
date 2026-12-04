@@ -83,11 +83,15 @@ class Bite:
         self.m.geom_conaffinity[s["geoms"]] = 0
         s["off"], s["until"] = True, until
 
-    def check(self, t: float, P: dict, qv_pre) -> list[dict]:
-        """Look for a tooth strike on the other robot; apply the bite impulses. Returns the catches."""
+    def restore(self, t: float):
+        """Switch a weapon's contacts back on once its post-catch window is over."""
         for s in self.slots.values():
             if s["off"] and t >= s["until"]:
                 self._enable(s)
+
+    def check(self, t: float, P: dict, qv_pre) -> list[dict]:
+        """Look for a tooth strike on the other robot; apply the bite impulses. Returns the catches."""
+        self.restore(t)
         d = self.sim.data
         n = d.ncon
         if n == 0 or not self.slots:

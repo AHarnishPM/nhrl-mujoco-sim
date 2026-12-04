@@ -304,6 +304,7 @@ class Sim:
         self.inverted = {"h": False, "o": False}
         self.last_pair = {}
         self.last_wall = {"weapon": -1.0, "body": -1.0}
+        self._wcontact = False
         self.first_contact = None
         self.round_events = 0
         self.round_over = False
@@ -332,6 +333,7 @@ class Sim:
     def _contacts(self):
         """Classify current robot-robot contacts (vectorised over the contact list)."""
         d = self.data
+        self._wcontact = False
         if d.ncon == 0:
             return False, False, False, False
         g = d.contact.geom[:d.ncon]
@@ -348,6 +350,7 @@ class Sim:
         wow = bool((ow & tw).any())
         taken = bool((~ow & tw).any())
         bump = bool((~ow & ~tw).any())
+        self._wcontact = dealt or bool(tw.any())          # either weapon on the other robot: bites possible
         return dealt, taken, wow, bump
 
     PART_NAMES = ("body", "wedge", "weapon")
@@ -465,6 +468,9 @@ class Sim:
     def _check_bites(self):
         """Weapon bite (damage.Bite) and the damage it does (damage.Damage)."""
         if not self.P["bite"] or not self.bite.slots:
+            return
+        if not self._wcontact:                           # fast path (set by _contacts this step)
+            self.bite.restore(self.t)
             return
         for ev in self.bite.check(self.t, self.P, self._qv_pre):
             self._on_bite(ev)
