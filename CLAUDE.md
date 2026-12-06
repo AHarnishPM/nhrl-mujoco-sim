@@ -875,8 +875,9 @@ INSTALL.md, README.md, requirements*.txt
     model version changes, `stats` every 0.25 s; the page merges frames into S) instead of fetching `/state` per frame
     (`/state` still exists). Measured 0.2 Mbps (2D) / 1.2 Mbps (3D) per page for Benny vs Apollo. The handler is HTTP/1.1
     keep-alive with Nagle off, so a guest's key POST costs half a round trip.
-  - Tested in two browser tabs (host on localhost, guest on the LAN IP), not yet across the internet or over Tailscale
-    (Tailscale was installed but stopped on Aaron's Mac).
+  - Tested in two browser tabs (host on localhost, guest on the LAN IP) and over Tailscale on Aaron's Mac (MagicDNS name and
+    100.x IP: guest join, shared menu, match, P2 driving; Claude's in-app browser blocks requests to tailnet addresses, so that
+    part was checked with curl). Not yet between two different computers. v0.2.0 (Dec 6 2026) is the first release with it.
 - **Drivers are symmetric** (`Sim.driver(sl)`): `mode` (slot h) = AI_MODES | manual | SCRIPTS; `opp` (slot o) =
   keyboard | SCRIPTS | AI_MODES. A scripted h uses its own `OpponentBrain` with the robots swapped (`_sample_other`).
   An AI o gets its own `Ram` (`ram_o`, made on first use) seeing `camera_bots(sl="o")`, and reads params through a
