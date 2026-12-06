@@ -119,17 +119,19 @@ them, with a Copy button. Send one to your opponent.
 - **Getting them connected:** the easy way is [Tailscale](https://tailscale.com) (free for personal use,
   up to 6 users). Both of you install it and join the same tailnet (invite the friend, or share
   this machine with them). The link then works from anywhere, peer to peer and encrypted, with no
-  router setup. A LAN address works only on the same network. macOS may ask whether Python can accept
+  router setup. Tailscale must be connected when the sim starts (otherwise it only lists the LAN
+  address and says so). A LAN address works only on the same network. macOS may ask whether Python can accept
   incoming connections: allow it.
 - **What the guest can do:** drive P2 with WASD or arrows (Shift = half power), Q / E weapon, Z / C
   flywheel, or with their own RC transmitter or gamepad (the Controllers section on their page shows P2
-  only). Esc opens the start screen: they can pick the arena and both robots and press FIGHT (P2's driver
-  becomes them). Space pauses and Enter starts a new round for both players.
-- **What stays with the host:** the drivers (P1's AI / human / script), every slider, stats, repair,
-  saving and loading settings. Set P2's driver to Human to let a connected guest drive. The host's page
-  says whether a guest is connected.
-- While a start screen is open, the match waits, and the other player sees who is picking. FIGHT on
-  either page runs the same 3-2-1 on both screens.
+  only). Space pauses and Enter starts a new round for both players.
+- **Shared start screen:** both players use the same menu. Esc on either page opens it on both (the
+  match pauses). Each player sees the other's picks live, with a highlight on what just changed, so you can
+  pick a robot for the matchup. Either player can change the arena, both robots and both drivers.
+  "Human" for P2 means the guest; it's the default while a guest is connected. FIGHT on either page
+  runs the same 3-2-1 on both screens. Esc on either page closes it for both and resumes the match.
+- **What stays with the host:** the settings panel (every slider), stats, repair, saving and loading
+  settings. The host's page says whether a guest is connected.
 - **Latency:** the guest's inputs reach the sim in about one round trip (20–40 ms in the same region,
   70–90 ms across the US). The host's inputs have none.
 - **Safety:** anyone with the link can drive P2, so share it only with your opponent. A new secret is

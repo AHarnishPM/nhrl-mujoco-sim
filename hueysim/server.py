@@ -28,8 +28,7 @@ SUB_DT = 0.002
 STREAM_HZ = 60           # /stream: state frames per second
 STATS_EVERY = 0.25       # s between the stats table in the stream (it's ~3 KB and the page redraws it at 4 Hz)
 GUEST_PARAMS = {"oWpn", "oFly"}     # the only sliders an online guest may change: P2's weapon and flywheel power
-GUEST_ACTIONS = {"menu", "play", "hold", "pause", "reset", "countdown"}    # the game's flow; not stats / repair / quit
-GUEST_MATCH = ("arena", "hType", "oType")   # what a guest picks on the start screen (the drivers stay the host's)
+GUEST_ACTIONS = {"menu", "menuClose", "play", "hold", "pause", "reset", "countdown"}    # the game's flow; not stats / repair / quit
 COUNTDOWN_S = 1.95       # the start screen's 3-2-1: three 0.65 s counts, then FIGHT
 PROXY_HEADERS = ("x-forwarded-for", "forwarded", "x-real-ip", "cf-connecting-ip", "true-client-ip")
 COOKIE = "nhrl_join"
@@ -60,7 +59,11 @@ class Runner:
         self.join_urls = []               # guest links to show the host
         self.countdown_end = None         # wall time the 3-2-1 reaches FIGHT and the match starts (every page shows it)
         self.countdown_go = False         # the countdown still has to unpause the sim
-        self.menu_by = None               # 'host' / 'guest': whose start screen is open (the other page says so)
+        self.menu_by = None               # 'host' / 'guest': who opened the start screen
+        self.menu_open = False            # the start screen is shared: open on every page while this is set
+        self.menu_was_running = False     # the match was running when the menu opened (closing it resumes)
+        self.lobby = None                 # the start screen's picks (MATCH_KEYS), shared live between host and guest
+        self.lobby_v = 0                  # bumped on every change, so pages know when to redraw the menu
         self.thread = threading.Thread(target=self._loop, daemon=True)
 
     def start(self):
@@ -102,11 +105,40 @@ class Runner:
                 changed.update(prof)
             return key in RESET_KEYS, changed
 
+    def open_menu(self, role: str):
+        """Open the shared start screen (every page shows it), starting from the current match's picks."""
+        with self.lock:
+            if not self.menu_open:
+                self.menu_was_running = not self.paused or self.countdown_go
+                self.lobby = {k: self.sim.P[k] for k in MATCH_KEYS}
+                if self.sim.remote_keys() is not None:      # an online guest is here: they're P2's driver by default
+                    self.lobby["opp"] = "keyboard"
+                self.lobby_v += 1
+            self.menu_open, self.menu_by, self.paused = True, role, True
+
+    def close_menu(self):
+        """Esc on the start screen: close it everywhere and go back to the match as it was."""
+        with self.lock:
+            if self.menu_open:
+                self.menu_open = False
+                self.paused = not self.menu_was_running
+
+    def set_lobby(self, sel: dict, role: str):
+        """A change on someone's start screen (host or guest: both can change every pick)."""
+        with self.lock:
+            if self.lobby is None:
+                self.lobby = {k: self.sim.P[k] for k in MATCH_KEYS}
+            for k in MATCH_KEYS:
+                if k in sel and sel[k] != self.lobby[k]:
+                    self.lobby[k] = coerce(k, sel[k])
+                    self.lobby_v += 1
+            return dict(self.lobby)
+
     def start_match(self, cfg: dict, role: str = "host"):
         """Game start screen: set arena, robots and drivers (each as if picked on the panel, so robot specs, scoring
-        and PN profiles load), then reset stats and damage and start the round paused for the countdown."""
-        if role == "guest":                   # a guest picks the arena and robots; it is P2's human driver
-            cfg = {k: cfg[k] for k in GUEST_MATCH if k in cfg} | {"opp": "keyboard"}
+        and PN profiles load), then reset stats and damage and start the round paused for the countdown.
+        The picks are the shared start screen's, plus this page's latest."""
+        cfg = self.set_lobby(cfg, role)
         for k in MATCH_KEYS:                  # unchanged picks keep any slider tweaks made since
             if k in cfg and cfg[k] != self.sim.P[k]:
                 self.set_param(k, cfg[k])
@@ -187,7 +219,7 @@ class Runner:
                 if name != "countdown":
                     self.countdown_end = None
             if name in ("play", "countdown"):
-                self.menu_by = None
+                self.menu_by, self.menu_open = None, False
             if name == "reset":
                 self.sim.reset_round()
             elif name == "resetStats":
@@ -202,9 +234,10 @@ class Runner:
                 self.paused = False
             elif name == "hold":
                 self.paused = True
-            elif name == "menu":              # a page opened the start screen: the match waits for it
-                self.paused = True
-                self.menu_by = role
+            elif name == "menu":              # a page opened the start screen: the match waits for it, on every page
+                self.open_menu(role)
+            elif name == "menuClose":
+                self.close_menu()
             elif name == "countdown":         # 3-2-1, then the sim starts by itself (so it doesn't matter whose page asked)
                 self.paused = True
                 self.countdown_end = time.time() + COUNTDOWN_S
@@ -239,7 +272,7 @@ class Runner:
             s["paused"] = self.paused
             cd = None if self.countdown_end is None else self.countdown_end - time.time()
             s["cd"] = cd if cd is not None and cd > -0.7 else None     # s to FIGHT (negative: FIGHT is showing)
-            s["menuBy"] = self.menu_by
+            s["menu"] = {"open": self.menu_open, "by": self.menu_by, "sel": self.lobby, "v": self.lobby_v}
             s["thr"] = {k: self.sim.P[k] for k in ("hWpn", "oWpn", "hFly", "oFly")}   # weapon throttles (a guest's page reads them here)
             if with_poses:
                 s["poses"] = self.poses()
@@ -420,6 +453,8 @@ def make_handler(runner: Runner):
                     return self._send(200, {"ok": True})
                 if path == "/match":
                     return self._send(200, {"ok": True, "values": runner.start_match(body)})
+                if path == "/lobby":
+                    return self._send(200, {"ok": True, "sel": runner.set_lobby(body, "host")})
                 if path == "/action":
                     runner.action(body.get("action"))
                     return self._send(200, {"ok": True})
@@ -440,7 +475,7 @@ def make_handler(runner: Runner):
 
         def _guest_post(self, path, body):
             """An online guest drives P2 (keys, controller, weapon / flywheel power) and shares the game's flow: the start
-            screen (arena + robots; P2's driver becomes the guest), pause, rematch. The settings panel stays the host's."""
+            screen (every pick, same as the host), pause, rematch. The settings panel stays the host's."""
             if path == "/keys":
                 with runner.lock:
                     runner.sim.set_remote_keys(str(body.get("id", "?"))[:40], body.get("keys", [])[:32])
@@ -455,6 +490,8 @@ def make_handler(runner: Runner):
                 return self._send(200, {"ok": True})
             if path == "/match":
                 return self._send(200, {"ok": True, "values": runner.start_match(body, "guest")})
+            if path == "/lobby":
+                return self._send(200, {"ok": True, "sel": runner.set_lobby(body, "guest")})
             if path == "/param" and body.get("key") in GUEST_PARAMS:
                 runner.set_param(body["key"], body["value"])
                 return self._send(200, {"ok": True, "needsReset": False, "value": runner.sim.P[body["key"]], "changed": {}})

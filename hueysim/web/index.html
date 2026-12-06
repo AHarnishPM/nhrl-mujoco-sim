@@ -54,7 +54,9 @@
   #online .link{display:flex;gap:6px;align-items:center;margin:3px 0}
   #online code{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:#cfe3ff}
   #online button{margin:0;padding:1px 8px}
-  #start select:disabled{opacity:.6}
+  #start select,#start .arenas button{transition:box-shadow .25s}
+  #start .remote{box-shadow:0 0 0 2px #ffd479}
+  #start .online{color:#ffd479;text-align:center;font-size:12px;margin:-4px 0 8px;min-height:15px}
   #viewbar{position:absolute;top:8px;right:12px;z-index:2}
   #viewbar button.on{background:#3b5a86;border-color:#5b86c4}
   #side{width:410px;overflow-y:auto;padding:10px 14px 30px;background:#1a1d23;border-left:1px solid #2c2f36;box-sizing:border-box}
@@ -104,6 +106,7 @@
   <div id="start"><div class="card">
     <h2 class="title">NHRL Robot Combat Sim</h2>
     <div class="tag2">CRC robots with real drive, belts, tires and weapon gyro. Pick an arena, two robots and who drives them.</div>
+    <div class="online" id="stOnline"></div>
     <div class="arenas" id="stArenas"></div>
     <div class="sides">
       <div class="side p1s"><h3 class="p1">P1</h3><canvas id="stPrevH" width="220" height="220"></canvas>
@@ -331,7 +334,7 @@ window.addEventListener('keydown', e => {
   const k = keyName(e);
   if (startOpen) {                 // start screen: Enter fights, Esc goes back to a match in progress; the menus keep their keys
     if (k === 'enter' && !e.repeat) { e.preventDefault(); fight(); }
-    else if (k === 'escape' && menu.started) { e.preventDefault(); closeStart(true); }
+    else if (k === 'escape' && (menu.started || (S && S.t > 0))) { e.preventDefault(); closeStart(true); }
     return;
   }
   if (!GAME_KEYS.has(k) && !k.startsWith('shift')) return;
@@ -474,11 +477,8 @@ function draw() {
     ctx.fillText(txt, f.x + 14, f.y - 14 - 20 * a);
   }
   if (S.paused && !startOpen && S.cd == null) {
-    const other = S.menuBy && S.menuBy !== ROLE;          // the other player has the start screen open
     ctx.fillStyle = '#000a'; ctx.fillRect(0, 0, ARENA, ARENA); ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
-    ctx.font = 'bold 28px system-ui'; ctx.fillText(other ? (S.menuBy === 'host' ? 'P1 is picking the match…' : 'P2 is picking the match…') : 'PAUSED', ARENA / 2, ARENA / 2);
-    if (other) { ctx.font = '14px system-ui'; ctx.fillText('Esc opens the menu here too', ARENA / 2, ARENA / 2 + 26); }
-    ctx.textAlign = 'left';
+    ctx.font = 'bold 28px system-ui'; ctx.fillText('PAUSED', ARENA / 2, ARENA / 2); ctx.textAlign = 'left';
   }
 }
 
@@ -528,34 +528,58 @@ function updateStats() {
 
 // ------------------------------------------------------------------ game: start screen, countdown, health bars, KO
 let startOpen = false;
-const menu = { robots: null, sel: {}, wasRunning: false, started: false, busy: false };   // started: a match was begun on this page
+// The start screen is shared through the server (online, both players see and change the same picks live):
+// opening or closing it on one page does so on every page; menu.v is the server's version of the picks we show.
+const menu = { robots: null, sel: {}, started: false, busy: false, v: -1, localT: 0, editT: 0 };
 const counting = () => !!(S && S.cd != null && S.cd > 0);   // the server runs the 3-2-1, so both players see it
 const flash = { big: '', col: '#fff', until: 0 };
 const CLASS_DEFAULT = { '3lb': ['bink', 'bink'], '12lb': ['benny', 'apollo'] };      // when the arena changes class
 const WEAPON_NAMES = { vertical: 'vertical spinner', arm: 'servo arms', fourbar: 'four-bar lifter', none: 'no weapon' };
 
-async function openStart() {
+async function openStart(fromServer = false) {
   if (UI !== 'game' || startOpen) return;
-  menu.wasRunning = !!(S && !S.paused && S.cd == null);
-  post('/action', { action: 'menu' });
+  startOpen = true;                // (set first: the stream must not open it a second time while robots load)
+  menu.localT = performance.now();
+  if (!fromServer) post('/action', { action: 'menu' });
   keys.clear(); sendKeys();
-  await refreshValues();           // online, the other player may have changed the match
   if (!menu.robots) {
     document.getElementById('stGo').textContent = 'Loading robots…';
     menu.robots = await fetch('/robots').then(r => r.json());
     document.getElementById('stGo').textContent = 'FIGHT!';
   }
-  menu.sel = { arena: P.arena, hType: P.hType, oType: P.oType, mode: P.mode, opp: P.opp };
-  startOpen = true;
+  const m = S && S.menu;
+  menu.sel = m && m.sel ? { ...m.sel } : { arena: P.arena, hType: P.hType, oType: P.oType, mode: P.mode, opp: P.opp };
+  menu.v = m && m.sel ? m.v : -1;
   renderStart();
   document.getElementById('start').style.display = 'flex';
   renderBanner();
 }
 function closeStart(resume) {
   startOpen = false;
+  menu.localT = performance.now();
   document.getElementById('start').style.display = 'none';
-  if (resume && menu.wasRunning) post('/action', { action: 'play' });
+  if (resume) post('/action', { action: 'menuClose' });     // closes it on every page; the match goes on if it was running
   renderBanner();
+}
+function pushLobby() {           // this page changed a pick: tell the server (and so the other player)
+  menu.editT = performance.now();
+  post('/lobby', menu.sel).catch(() => {});
+}
+const SEL_EL = { arena: 'stArenas', hType: 'stH', oType: 'stO', mode: 'stDrvH', opp: 'stDrvO' };
+function syncMenu() {            // called per stream frame: follow the shared start screen
+  const m = S.menu, now = performance.now();
+  if (UI !== 'game' || !m || menu.busy || now - menu.localT < 800) return;   // our own open / close is on its way
+  if (m.open && !startOpen) { openStart(true); return; }
+  if (!m.open && startOpen && S.cd == null) { closeStart(false); return; }
+  if (!startOpen || !menu.robots || !m.sel || m.v === menu.v || now - menu.editT < 400) return;
+  const changed = Object.keys(SEL_EL).filter(k => m.sel[k] !== menu.sel[k]);
+  menu.sel = { ...m.sel }; menu.v = m.v;
+  if (!changed.length) return;
+  renderStart();
+  for (const k of changed) {     // show what the other player changed
+    const el = document.getElementById(SEL_EL[k]), t = k === 'arena' ? el.querySelector('.on') || el : el;
+    t.classList.add('remote'); setTimeout(() => t.classList.remove('remote'), 1200);
+  }
 }
 function renderStart() {
   const sel = menu.sel, ar = document.getElementById('stArenas');
@@ -568,13 +592,23 @@ function renderStart() {
   fillRobotSel('stH', 'hType'); fillRobotSel('stO', 'oType');
   fillDriverSel('stDrvH', 'mode'); fillDriverSel('stDrvO', 'opp');
   updateStartInfo();
+  renderStartOnline();
+}
+function renderStartOnline() {   // per frame while the menu is open: a guest can connect while it's up
+  const on = GUEST() || (S && S.guest), el = document.getElementById('stOnline');
+  const txt = !on ? '' : GUEST() ? 'Online: you are P2. P1 sees your picks as you make them, and you see theirs; either of you can press FIGHT.'
+    : 'Online: P2 is connected and sees this menu. Either of you can change any pick or press FIGHT.';
+  if (el.textContent !== txt) {
+    el.textContent = txt;
+    if (startOpen && menu.robots) { fillDriverSel('stDrvO', 'opp'); updateStartInfo(); }   // "Online guest" label + key hints
+  }
 }
 function pickArena(v) {          // arena ids are the weight classes ('3lb', '12lb'): robots of another class swap to a default
   const sel = menu.sel, R = menu.robots, [dh, dO] = CLASS_DEFAULT[v] || [];
   sel.arena = v;
   if (dh && R[sel.hType].class !== v) sel.hType = dh;
   if (dO && R[sel.oType].class !== v) sel.oType = dO;
-  renderStart();
+  renderStart(); pushLobby();
 }
 function fillRobotSel(id, key) {
   const s = document.getElementById(id), R = menu.robots, cls = menu.sel.arena;
@@ -587,13 +621,15 @@ function fillRobotSel(id, key) {
     s.appendChild(g);
   }
   s.value = menu.sel[key];
-  s.onchange = () => { menu.sel[key] = s.value; s.blur(); updateStartInfo(); };
+  s.onchange = () => { menu.sel[key] = s.value; s.blur(); updateStartInfo(); pushLobby(); };
 }
 function fillDriverSel(id, key) {
   const s = document.getElementById(id), opts = spec.find(u => u.key === key).options;
   s.innerHTML = '';
   const tidy = t => { t = t.replace(/^(AI|Script): /, ''); return t[0].toUpperCase() + t.slice(1); };
-  const groups = [['Human', opts.filter(([v]) => HUMAN.has(v)), () => 'Keyboard or RC controller'],
+  const online = key === 'opp' && (GUEST() || (S && S.guest));    // online, P2's human is the guest
+  const human = () => online ? (GUEST() ? 'You (online)' : 'Online guest') : 'Keyboard or RC controller';
+  const groups = [['Human', opts.filter(([v]) => HUMAN.has(v)), human],
                   ["AI: the team's controller, seeing through the camera model", opts.filter(([v]) => AI_MODES.has(v)), tidy],
                   ['Scripted', opts.filter(([v]) => !HUMAN.has(v) && !AI_MODES.has(v)), tidy]];
   for (const [title, list, name] of groups) {
@@ -602,9 +638,7 @@ function fillDriverSel(id, key) {
     s.appendChild(g);
   }
   s.value = menu.sel[key];
-  s.onchange = () => { menu.sel[key] = s.value; s.blur(); updateStartInfo(); };
-  s.disabled = GUEST();            // drivers are the host's; the guest is P2's driver
-  if (GUEST() && key === 'opp') { s.innerHTML = '<option>You (online)</option>'; }
+  s.onchange = () => { menu.sel[key] = s.value; s.blur(); updateStartInfo(); pushLobby(); };
 }
 function robotInfo(r) {
   const lb = r.mass_lb ? `${+r.mass_lb.toFixed(2)} lb` : '';
@@ -612,9 +646,14 @@ function robotInfo(r) {
           r.class !== menu.sel.arena ? `${r.class.replace('lb', ' lb')} class` : ''].filter(Boolean).join(' · ');
 }
 function keyHint(sl) {
-  if (sl === 'o' && (GUEST() || (S && S.guest))) return GUEST() ? 'You: WASD or arrows · Shift = half · Q / E weapon · Z / C flywheel · or an RC controller'
-                                                                : 'The online guest (their keyboard or RC controller) once they press FIGHT or you pick Human';
-  const sel = menu.sel, mine = sl === 'h' ? sel.mode : sel.opp, other = sl === 'h' ? sel.opp : sel.mode;
+  const sel = menu.sel, online = GUEST() || (S && S.guest);
+  if (online && HUMAN.has(sl === 'h' ? sel.mode : sel.opp)) {
+    if (sl === 'o') return GUEST() ? 'You: WASD or arrows · Shift = half · Q / E weapon · Z / C flywheel · or an RC controller'
+                                   : 'The online guest: their keyboard or RC controller';
+    return GUEST() ? 'The host: their keyboard or RC controller'
+                   : 'You: WASD or arrows · Shift = half · Q / E weapon · Z / C flywheel · or an RC controller';
+  }
+  const mine = sl === 'h' ? sel.mode : sel.opp, other = sl === 'h' ? sel.opp : sel.mode;
   if (AI_MODES.has(mine)) return `Drives itself from the overhead camera (${P.latency} ms latency, noise), like the real robot`;
   if (!HUMAN.has(mine)) return 'Scripted behaviour';
   if (HUMAN.has(other)) return sl === 'h' ? 'WASD · Left Shift = half · Q / E weapon · Z / C flywheel'
@@ -1098,6 +1137,8 @@ function onState(f) {
       menu.started = true;
       if (startOpen && !menu.busy) closeStart(false);
     }
+    syncMenu();
+    if (startOpen) renderStartOnline();
     PXFT = ARENA / S.arenaFt;
     syncThrottles(); renderOnlineStatus();
     if (view === '3d') update3d(S);

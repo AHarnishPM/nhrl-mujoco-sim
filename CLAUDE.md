@@ -851,20 +851,27 @@ INSTALL.md, README.md, requirements*.txt
     robot at 45 degrees would touch a wall (`Sim._corner_offset`). Before this the fixed spawn was 120 px from each
     wall, outside the triangles. Bench / tune always use random spawns, so they're unaffected.
 - **Online multiplayer (Dec 6 2026, Aaron's ask; branch `online-multiplayer`):** `run.py --online` binds 0.0.0.0, makes a join
-  token (`--join-token` to fix it) and lists guest links (Tailscale name/IP via the `tailscale` CLI, then the LAN IP) in the
-  terminal and the host page (`/spec` "joinUrls"). Roles in `server.py` `_role()`: **host** = loopback with no proxy headers
-  (`PROXY_HEADERS`: a tunnel connects from localhost, so it must never be the host); **guest** = `?join=` or the `nhrl_join`
-  cookie set on the first page load; else 403. A guest may only: send keys (`Sim.set_remote_keys(page id, keys)`: union over
-  guest pages; released after `REMOTE_STALE` 0.6 s, guest gone after `REMOTE_GONE` 5 s), send its pad for slot o, set
-  `GUEST_PARAMS` (oWpn/oFly), run `GUEST_ACTIONS` (menu / play / hold / pause / reset / countdown) and `/match` with
-  `GUEST_MATCH` (arena + both robots; forces `opp` = keyboard). While a guest is connected, P2's keyboard input is theirs
-  (`Sim._remote_keys`), local PVP splitting is off (`pvp()` false, host drives P1 with the whole keyboard), and the host's
-  pad for slot o is ignored. Shared game flow: the 3-2-1 runs on the server (`action countdown` → `Runner._loop` unpauses at
-  `countdown_end`; snapshot `cd`), `action menu` pauses and records `menuBy` so the other page shows who is picking.
-  Pages get state from **`/stream`** (server-sent events, 60 Hz, gzip with a sync flush per frame; `geom` only when the
-  model version changes, `stats` every 0.25 s; the page merges frames into S) instead of fetching `/state` per frame
-  (`/state` still exists). The handler is HTTP/1.1 keep-alive with Nagle off, so a guest's key POST costs half a round
-  trip. Tested in two browser tabs (host on localhost, guest on the LAN IP), not yet across the internet or with Tailscale.
+  token (`--join-token` to fix it) and lists guest links (Tailscale name/IP via the `tailscale` CLI when it is Running, then the
+  LAN IP) in the terminal and the host page (`/spec` "joinUrls"). Roles in `server.py` `_role()`: **host** = loopback with no
+  proxy headers (`PROXY_HEADERS`: a tunnel connects from localhost, so it must never be the host); **guest** = `?join=` or the
+  `nhrl_join` cookie set on the first page load; else 403. A guest may: send keys (`Sim.set_remote_keys(page id, keys)`: union
+  over guest pages; released after `REMOTE_STALE` 0.6 s, guest gone after `REMOTE_GONE` 5 s), send its pad for slot o, set
+  `GUEST_PARAMS` (oWpn/oFly), run `GUEST_ACTIONS` (menu / menuClose / play / hold / pause / reset / countdown), and use the
+  start screen exactly like the host (`/lobby`, `/match`: Aaron wants both players to change the same things). No settings
+  panel, stats, repair, config or quit. While a guest is connected, P2's keyboard input is theirs (`Sim._remote_keys`), local
+  PVP splitting is off (`pvp()` false, host drives P1 with the whole keyboard), and the host's pad for slot o is ignored.
+  - **Shared start screen (Aaron: picks must update live so you can pick for the matchup):** `Runner.lobby` (MATCH_KEYS) +
+    `lobby_v`, `menu_open`, `menu_was_running`; snapshot `menu: {open, by, sel, v}`. `action menu` opens it on every page
+    (`open_menu`: picks start from P, opp = keyboard if a guest is here), `/lobby` merges a page's picks, `menuClose` closes
+    it everywhere and resumes if the match was running, `countdown` closes it. Pages follow it in `syncMenu()` (per stream
+    frame; ignores the server for 0.8 s after their own open/close and 0.4 s after their own edit, highlights the other
+    player's changes with `.remote`). `start_match` applies the lobby merged with the presser's picks.
+  - The 3-2-1 runs on the server (`countdown` → `Runner._loop` unpauses at `countdown_end`; snapshot `cd`).
+  - Pages get state from **`/stream`** (server-sent events, 60 Hz, gzip with a sync flush per frame; `geom` only when the
+    model version changes, `stats` every 0.25 s; the page merges frames into S) instead of fetching `/state` per frame
+    (`/state` still exists). Measured 0.2 Mbps (2D) / 1.2 Mbps (3D) per page for Benny vs Apollo. The handler is HTTP/1.1
+    keep-alive with Nagle off, so a guest's key POST costs half a round trip.
+  - Tested in two browser tabs (host on localhost, guest on the LAN IP), not yet across the internet or over Tailscale.
 - **Drivers are symmetric** (`Sim.driver(sl)`): `mode` (slot h) = AI_MODES | manual | SCRIPTS; `opp` (slot o) =
   keyboard | SCRIPTS | AI_MODES. A scripted h uses its own `OpponentBrain` with the robots swapped (`_sample_other`).
   An AI o gets its own `Ram` (`ram_o`, made on first use) seeing `camera_bots(sl="o")`, and reads params through a

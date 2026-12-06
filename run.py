@@ -106,7 +106,8 @@ def main():
     httpd = serve(runner, bind, a.port)
     print(f"{'Tuning panel' if a.tuning else 'Game'}: {url}   ({'Quit button in the page' if app else 'Ctrl+C'} to quit)", flush=True)
     if a.online:
-        print("Online: send your friend one of these links (they drive P2; you keep the menu and settings):", flush=True)
+        print("Online: send your friend one of these links (they drive P2 and share the start screen; the settings "
+              "panel stays yours):", flush=True)
         for u in runner.join_urls:
             print("   ", u, flush=True)
         print("  Tailscale (both of you in the same tailnet) works from anywhere; a LAN address only on the same network.\n"
@@ -140,6 +141,10 @@ def guest_hosts() -> list[str]:
     if ts:
         try:
             st = json.loads(subprocess.run([ts, "status", "--json"], capture_output=True, text=True, timeout=3).stdout)
+            if st.get("BackendState") != "Running":
+                print(f"Tailscale is installed but not connected ({st.get('BackendState')}): turn it on for links that work "
+                      "from anywhere, then restart the sim.", flush=True)
+                raise RuntimeError
             me = st.get("Self") or {}
             name = (me.get("DNSName") or "").rstrip(".")
             out += [name] if name else []
