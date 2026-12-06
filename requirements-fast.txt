@@ -1,0 +1,6 @@
+# Optional speed-up: compiles the per-step tire model (hueysim/tires_jit.py) with Numba.
+# Results are bit-identical to the pure-Python fallback; without numba (or with a numpy it doesn't
+# support yet) the sim just runs the Python version. First run compiles for ~1 s, then it's cached.
+# Tested: numba 0.68.1 with numpy 2.4.6 and 2.5.5, mujoco 3.7.0 and 4.1.0, Python 3.11 and 3.13 (macOS arm64).
+# Intel Macs: numba 0.62.1 is the last release with macOS x86_64 wheels (needs numpy <= 2.3).
+numba>=0.61

@@ -35,6 +35,8 @@ import math
 import mujoco
 import numpy as np
 
+from . import tires_jit
+
 
 class Tires:
     def __init__(self, m, spec_by_prefix: dict, P: dict):
@@ -58,7 +60,9 @@ class Tires:
             self.cleat.append(w.get("tread", "rubber") == "cleat")
         self.tg = tg
         self.wb_arr = np.array(self.wbody, dtype=int)
-        self.mu_scale = np.ones(len(tg))   # per-tire grip multiplier: 0 = wheel destroyed (damage.py)
+        # per-tire floats for the compiled kernel: minv long, minv lat, rubber mu, grip multiplier
+        self._kflt = np.ones((len(tg), 4))
+        self.mu_scale = self._kflt[:, 3]   # per-tire grip multiplier: 0 = wheel destroyed (damage.py writes it in place)
         # walker feet: box geoms "{p}_f_<tread><i>" on translating tread bodies
         self.fg = [g for g, n in enumerate(names) if n[1:4] == "_f_"]
         self.is_foot = np.zeros(m.ngeom, bool)
@@ -115,6 +119,30 @@ class Tires:
                 mujoco.mj_solveM(m, d, x, Je)
                 mi.append((Je @ x.T).item())
             self.sminv[g] = sum(mi) / 2
+        # Per-step lookups as plain Python values (update() runs after every mj_step: numpy indexing and numpy-scalar
+        # arithmetic cost ~10x a Python float op there, and used to make the tire model cost more than mj_step itself)
+        self.slot_of = [-1] * m.ngeom                  # geom -> tire index, -1 if not a tire
+        for g, k in self.slot.items():
+            self.slot_of[g] = k
+        self._k = [(b, r, wd, cl, mi[0], mi[1]) for b, r, wd, cl, mi in zip(self.wbody, self.root, self.wdof, self.cleat, self.minv)]
+        self._rvadr = {r: va for r, va in zip(self.root, self.vadr)}     # chassis -> its free joint's first dof
+        # contiguous runs of wheel bodies: xfrc_applied rows are written with slice assignment
+        runs, k0 = [], 0
+        for k in range(1, len(self.wbody) + 1):
+            if k == len(self.wbody) or self.wbody[k] != self.wbody[k - 1] + 1:
+                runs.append((self.wbody[k0], self.wbody[k - 1] + 1, k0, k))
+                k0 = k
+        self._runs = runs
+        self._zero = [[0.0] * 6 for _ in self.wbody]
+        # the same tables as arrays, for the compiled kernel (tires_jit)
+        self.jit = tires_jit.AVAILABLE and bool(tg)
+        self._slot_arr = np.array(self.slot_of, dtype=np.int32)
+        self._kint = np.array([[b, r, wd, int(cl), va] for b, r, wd, cl, va
+                               in zip(self.wbody, self.root, self.wdof, self.cleat, self.vadr)], dtype=np.int64).reshape(-1, 5)
+        if tg:
+            self._kflt[:, :2] = self.minv
+        self._acc = np.zeros((len(tg), 4))
+        self._prm = np.zeros(8)
         self.set_params(P)
 
     def set_params(self, P: dict):
@@ -127,6 +155,16 @@ class Tires:
         self.cleat_break_v = float(P.get("cleatBreakV", 0.03))
         self.cleat_break_slip = float(P.get("cleatBreakSlip", 0.15))
         self.slider_mu = float(P.get("sliderMu", 0.25))
+        # rubber tire mu (Sim.apply_live writes the TireMu sliders into geom_friction, then calls this)
+        self.mu_rubber = self.m.geom_friction[self.tg, 0].tolist() if self.tg else []
+        if self.tg:
+            self._kflt[:, 2] = self.mu_rubber
+        self._prm[:] = (self.creep, self.kslip, self.cleat_long, self.cleat_lat, self.cleat_slide_long, self.cleat_slide_lat,
+                        self.cleat_break_v, self.cleat_break_slip)
+
+    def _write(self, xf, out):
+        for b0, b1, k0, k1 in self._runs:
+            xf[b0:b1] = out[k0:k1]
 
     def update(self, d, dt: float):
         """Set the tire friction forces for the next step from this step's contacts."""
@@ -136,90 +174,104 @@ class Tires:
             self._sliders(d, dt, n)
         if self.fg:
             self._feet(d, dt, n)
+        if not self.tg:
+            return
+        if self.jit:
+            C = d.contact
+            try:
+                tires_jit.tire_forces(C.geom, C.efc_address, d.efc_force, C.pos, d.qvel, d.xpos, d.xmat, d.xipos, xf,
+                                      self.floor, self._slot_arr, self._kint, self._kflt, self._prm, dt, self._acc)
+                return
+            except Exception as e:             # compile / typing failure: use the Python version from now on
+                print(f"tires: compiled tire model unavailable ({type(e).__name__}: {e}); using Python", flush=True)
+                tires_jit.AVAILABLE = self.jit = False
         if n == 0:
-            xf[self.wb_arr] = 0.0
+            self._write(xf, self._zero)
             return
         C = d.contact
-        geom = C.geom[:n]
-        sel = np.flatnonzero((geom[:, 0] == self.floor) & self.is_tire[geom[:, 1]])
-        if sel.size == 0:
-            xf[self.wb_arr] = 0.0
+        floor, slot_of = self.floor, self.slot_of
+        hit = [(i, slot_of[g1]) for i, (g0, g1) in enumerate(C.geom.tolist()) if g0 == floor and slot_of[g1] >= 0]
+        if not hit:
+            self._write(xf, self._zero)
             return
-        gs = geom[sel, 1].tolist()
-        Ns = d.efc_force[C.efc_address[sel]].tolist()
-        ps = C.pos[sel].tolist()
+        ea = C.efc_address.tolist()
+        ef = d.efc_force.tolist()
+        pos = C.pos.tolist()
         # merge the rim contacts of each tire into one patch (load-weighted position)
         acc = {}
-        for g, N, p in zip(gs, Ns, ps):
+        for i, k in hit:
+            N = ef[ea[i]]
             if N <= 0.0:
                 continue
-            a = acc.get(g)
+            p = pos[i]
+            a = acc.get(k)
             if a is None:
-                acc[g] = [N, N * p[0], N * p[1], N * p[2]]
+                acc[k] = [N, N * p[0], N * p[1], N * p[2]]
             else:
                 a[0] += N; a[1] += N * p[0]; a[2] += N * p[1]; a[3] += N * p[2]
+        if not acc:
+            self._write(xf, self._zero)
+            return
         out = [[0.0] * 6 for _ in self.wbody]
-        if acc:
-            qv = d.qvel.tolist(); xpos = d.xpos.tolist(); xmat = d.xmat.tolist(); xipos = d.xipos.tolist()
-            fr = self.m.geom_friction
-            nper = {}
-            for g in acc:
-                r = self.root[self.slot[g]]
-                nper[r] = nper.get(r, 0) + 1
-            cache = {}
-            creep, kslip, clong, clat = self.creep, self.kslip, self.cleat_long, self.cleat_lat
-            slong, slat, bv, bs = self.cleat_slide_long, self.cleat_slide_lat, self.cleat_break_v, self.cleat_break_slip
-            for g, (N, px, py, pz) in acc.items():
-                k = self.slot[g]
-                b, r = self.wbody[k], self.root[k]
-                px /= N; py /= N; pz /= N
-                cr = cache.get(r)
-                if cr is None:
-                    va = self.vadr[k]
-                    v6 = qv[va:va + 6]
-                    R = xmat[r]
-                    w = (R[0] * v6[3] + R[1] * v6[4] + R[2] * v6[5],
-                         R[3] * v6[3] + R[4] * v6[4] + R[5] * v6[5],
-                         R[6] * v6[3] + R[7] * v6[4] + R[8] * v6[5])
-                    cr = cache[r] = (v6, R, xpos[r], w)
-                v6, R, o, w = cr
-                c = xpos[b]
-                ax, ay, az = R[1], R[4], R[7]                 # axle = chassis y axis (wheel hinge axis)
-                fn = (ay * ay + ax * ax) ** 0.5               # rolling direction on the floor = axle x z
-                if fn < 1e-6:
-                    continue                                  # wheel lying flat
-                fx, fy = ay / fn, -ax / fn
-                lx, ly = -fy, fx
-                ww = qv[self.wdof[k]]
-                rx, ry, rz = px - o[0], py - o[1], pz - o[2]
-                sx, sy, sz = px - c[0], py - c[1], pz - c[2]
-                vx = v6[0] + w[1] * rz - w[2] * ry + ww * (ay * sz - az * sy)
-                vy = v6[1] + w[2] * rx - w[0] * rz + ww * (az * sx - ax * sz)
-                vl = vx * fx + vy * fy
-                vt = vx * lx + vy * ly
-                cx, cy, cz = c[0] - o[0], c[1] - o[1], c[2] - o[2]
-                vroll = abs((v6[0] + w[1] * cz - w[2] * cy) * fx + (v6[1] + w[2] * cx - w[0] * cz) * fy)
-                if self.cleat[k]:
-                    vb = bv if bv > bs * vroll else bs * vroll      # teeth tear out past this slip speed
-                    f = math.exp(-(vl * vl + vt * vt) / (vb * vb))
-                    mu, mut = slong + (clong - slong) * f, slat + (clat - slat) * f
-                else:
-                    mu = mut = fr[g, 0]
-                ms = self.mu_scale[k]
-                if ms != 1.0:
-                    mu, mut = mu * ms, mut * ms
-                mil, mit = self.minv[k]
-                eps = creep if creep > kslip * vroll else kslip * vroll
-                s = N / (vl * vl + vt * vt + eps * eps) ** 0.5
-                cl, ct = s * mu, s * mut                      # secant friction "damping" (N per m/s)
-                # backward-Euler: stable at any stiffness; x2 margin for wheels sharing one chassis
-                Fl = -cl * vl / (1.0 + 2.0 * cl * dt * mil)
-                Ft = -ct * vt / (1.0 + 2.0 * ct * dt * mit * nper[r])
-                Fx, Fy = Fl * fx + Ft * lx, Fl * fy + Ft * ly
-                ci = xipos[b]
-                dx, dy, dz = px - ci[0], py - ci[1], pz - ci[2]
-                out[k] = [Fx, Fy, 0.0, -dz * Fy, dz * Fx, dx * Fy - dy * Fx]
-        xf[self.wb_arr] = out
+        KK = self._k
+        nper = {}
+        for k in acc:
+            r = KK[k][1]
+            nper[r] = nper.get(r, 0) + 1
+        qv = d.qvel.tolist(); xpos = d.xpos.tolist(); xipos = d.xipos.tolist()
+        xmat = d.xmat
+        cache = {}
+        for r in nper:                                    # chassis velocity + angular velocity in the world frame
+            va = self._rvadr[r]
+            v6 = qv[va:va + 6]
+            R = xmat[r].tolist()
+            w = (R[0] * v6[3] + R[1] * v6[4] + R[2] * v6[5],
+                 R[3] * v6[3] + R[4] * v6[4] + R[5] * v6[5],
+                 R[6] * v6[3] + R[7] * v6[4] + R[8] * v6[5])
+            cache[r] = (v6, R, xpos[r], w)
+        mur, msc = self.mu_rubber, self.mu_scale.tolist()
+        creep, kslip, clong, clat = self.creep, self.kslip, self.cleat_long, self.cleat_lat
+        slong, slat, bv, bs = self.cleat_slide_long, self.cleat_slide_lat, self.cleat_break_v, self.cleat_break_slip
+        for k, (N, px, py, pz) in acc.items():
+            b, r, wd, cleat, mil, mit = KK[k]
+            px /= N; py /= N; pz /= N
+            v6, R, o, w = cache[r]
+            c = xpos[b]
+            ax, ay, az = R[1], R[4], R[7]                 # axle = chassis y axis (wheel hinge axis)
+            fn = math.sqrt(ay * ay + ax * ax)               # rolling direction on the floor = axle x z
+            if fn < 1e-6:
+                continue                                  # wheel lying flat
+            fx, fy = ay / fn, -ax / fn
+            lx, ly = -fy, fx
+            ww = qv[wd]
+            rx, ry, rz = px - o[0], py - o[1], pz - o[2]
+            sx, sy, sz = px - c[0], py - c[1], pz - c[2]
+            vx = v6[0] + w[1] * rz - w[2] * ry + ww * (ay * sz - az * sy)
+            vy = v6[1] + w[2] * rx - w[0] * rz + ww * (az * sx - ax * sz)
+            vl = vx * fx + vy * fy
+            vt = vx * lx + vy * ly
+            cx, cy, cz = c[0] - o[0], c[1] - o[1], c[2] - o[2]
+            vroll = abs((v6[0] + w[1] * cz - w[2] * cy) * fx + (v6[1] + w[2] * cx - w[0] * cz) * fy)
+            if cleat:
+                vb = bv if bv > bs * vroll else bs * vroll      # teeth tear out past this slip speed
+                f = math.exp(-(vl * vl + vt * vt) / (vb * vb))
+                mu, mut = slong + (clong - slong) * f, slat + (clat - slat) * f
+            else:
+                mu = mut = mur[k]
+            ms = msc[k]
+            if ms != 1.0:
+                mu, mut = mu * ms, mut * ms
+            eps = creep if creep > kslip * vroll else kslip * vroll
+            s = N / math.sqrt(vl * vl + vt * vt + eps * eps)
+            cl, ct = s * mu, s * mut                      # secant friction "damping" (N per m/s)
+            # backward-Euler: stable at any stiffness; x2 margin for wheels sharing one chassis
+            Fl = -cl * vl / (1.0 + 2.0 * cl * dt * mil)
+            Ft = -ct * vt / (1.0 + 2.0 * ct * dt * mit * nper[r])
+            Fx, Fy = Fl * fx + Ft * lx, Fl * fy + Ft * ly
+            ci = xipos[b]
+            dx, dy, dz = px - ci[0], py - ci[1], pz - ci[2]
+            out[k] = [Fx, Fy, 0.0, -dz * Fy, dz * Fx, dx * Fy - dy * Fx]
+        self._write(xf, out)
 
 
     def _feet(self, d, dt: float, n: int):

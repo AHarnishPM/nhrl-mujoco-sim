@@ -10,7 +10,7 @@ thing with Python and every library bundled (PyInstaller), so the person you sen
 | Windows 10/11 (x64) | `NHRL-Sim-<ver>-windows.zip` | `NHRL Sim\NHRL Sim.exe` (extract the zip first) |
 
 Each zip has a `HOW TO RUN.txt` with the first-launch steps for unsigned apps (macOS: System Settings → Privacy &
-Security → Open Anyway; Windows SmartScreen: More info → Run anyway). Zips are about 70–90 MB (the app unpacks to ~180 MB).
+Security → Open Anyway; Windows SmartScreen: More info → Run anyway). Zips are about 115 MB (the app unpacks to ~310 MB; ~130 MB of that is Numba + LLVM, see Notes).
 
 ## Building: GitHub Actions (all platforms)
 
@@ -52,6 +52,9 @@ venv: anything else installed in it (matplotlib, Pillow, …) can end up in the 
   without a `pagehide`, so there only the 3 min fallback applies.)
 - **macOS:** no Dock icon or window (`LSUIElement`); the browser tab is the app. **Windows:** a console window shows
   progress; closing it quits.
+- **Compiled tire model:** the first launch (and the first after an update) compiles it with Numba, about 1.7 s more
+  start-up (Apple Silicon: 2.7 s to the game vs 1.0 s later); the result is cached in the log folder's `numba-cache/`.
+  The log says `Tire model: compiled (numba …)`; if numba fails it says `Python` and the sim still runs, just slower.
 - **Log:** `~/Library/Logs/NHRL Sim/nhrl-sim.log` (macOS) or `%LOCALAPPDATA%\NHRL Sim\nhrl-sim.log` (Windows), when there
   is no terminal. MuJoCo's own `MUJOCO_LOG.TXT` goes in the same folder.
 - `python run.py --app` gives the same behaviour from source, for testing.
@@ -66,7 +69,13 @@ venv: anything else installed in it (matplotlib, Pillow, …) can end up in the 
 
 ## Notes
 
-- mujoco is pinned to 3.7.0 in `requirements-app.txt`, the version used day to day. 4.x changes the package layout
-  (`mujoco-core` / `mujoco-studio`); test a build before moving to it.
+- Numba (`requirements-app.txt`) compiles the per-step tire model: ~1.4–1.6x faster sim, results identical to the Python
+  version. 0.68.1, except Intel Macs: 0.62.1, the last release with macOS x86_64 wheels (it pulls numpy 2.3). The spec ships
+  `hueysim/tires_jit.py` as a real .py (`module_collection_mode`) because numba's cache needs a source file;
+  `NUMBA_CACHE_DIR` points at the log folder so nothing is written inside the signed bundle. The smoke test fails if the
+  compiled model isn't active. Tested locally on Apple Silicon; the Intel Mac and Windows builds are checked by CI only.
+- mujoco: the app installs `mujoco-core==4.1.0` (the `mujoco` module itself) rather than the `mujoco` meta-package, which in
+  4.x also pulls MuJoCo Studio, its wasm build, glfw and PyOpenGL that the app never uses. Same version as `requirements.txt`. **Intel Macs** get `mujoco==3.7.0`: MuJoCo has no x86_64 macOS wheels after 3.10.0.
+  Upgrading an existing build venv from 3.x: uninstall `mujoco` first (4.x moved the module into mujoco-core).
 - Windows: some antivirus tools flag new PyInstaller apps. If that happens, unsigned builds have to be allowed by hand;
   signing fixes it.

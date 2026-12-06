@@ -134,6 +134,7 @@ def smoke_test(target: pathlib.Path, port: int = 8799):
             time.sleep(0.5)
         print(f"  server up after {time.time() - t0:.1f} s; app mode = {j.get('app')}", flush=True)
         assert j.get("app") is True, "frozen build should run in app mode"
+        assert j.get("tiresJit") is True, "compiled tire model (numba) isn't active in the build: see the app log"
         req = lambda path, body: urllib.request.urlopen(urllib.request.Request(
             base + path, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}), timeout=120)
         with req("/match", {"arena": "12lb", "hType": "benny", "oType": "apollo", "mode": "pn", "opp": "turret"}) as r:

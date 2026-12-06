@@ -13,6 +13,7 @@ original browser-only kinematic sandbox is in `html_sandbox/`.
 
 ```bash
 pip install -r requirements.txt   # Python 3.10+; full steps in INSTALL.md
+pip install -r requirements-fast.txt   # optional: Numba-compiled tire model, ~1.3-1.7x faster, identical results
 python run.py                     # the game, at http://127.0.0.1:8765
 python run.py --tuning            # the tuning panel (our robot vs the opponent, stats per logic mode)
 ```
@@ -122,6 +123,7 @@ into that robot's own physics sliders, and the model rebuilds right away.
 | `mommy_issues` | Mommy Issues (CRC "for fun" 3 lb arm bot, 4.4 lb as designed): two rear wheels, front sliders, servo-driven sign arms | from the STEP + base-kit BOM; drive gearing, motor numbers and the arm servo guessed, see below |
 | `nardo_fork` | Nardo (CRC Sportsman 2025 revamp, fork config, 15.65 lb): cleated shuffler (cam-driven walking treads) with a 4-bar lifter | from the STEP + reports/BOMs; gearing, lifter stops and servo, spike material guessed, see `docs/sources/nardo_notes.md` |
 | `jormungandr` | Jörmungandr (CRC Sportsman, 11.86 lb vertical spinner), fork config | from the STEP + Fall 2025 report, BOM and speccer; front wheel size and battery position guessed, see `docs/sources/jormungandr_notes.md` |
+| `mech_tyson` | Mech Tyson (CRC Team 5, 3 lb vertical spinner, 2.55 lb as designed): two-tooth bar behind a full-width wedge, belted 4WD | from the STEP + a two-line BOM; materials, battery, electronics and drive gearing guessed, see `docs/sources/mech_tyson_notes.md` |
 
 Each robot is a folder with a `robot.json` (geometry, wheels, drive and weapon specs) and
 optional meshes. Name collision meshes `col_*` and list them as `body_hulls`, `wedge_hulls`
@@ -286,8 +288,9 @@ Behaviour the sim produces:
   0% (wrapped under) in 0.42 s, lifting the nose ~30°. Peak arm speed 10.4 rad/s (sign tips ~0.9 m/s).
 - Jumping straight from 0% to 100% swings the arm back out from under the robot through the floor
   and flips it over backwards; stepping it back in smaller moves doesn't.
-- Upside down, any setting self-rights it (the arms reach the floor first). Its wheels don't reach
-  the floor when it's inverted, so the arm is the only way back.
+- Upside down, the arm usually rights it (the arms reach the floor first), but the flip can leave it
+  balanced on its end (dropped from 64 slightly different poses: 59% landed upright on MuJoCo 4.1.0,
+  72% on 3.7.0). Its wheels don't reach the floor when it's inverted, so the arm is the only way back.
 
 ## Nardo
 
@@ -312,6 +315,30 @@ rpm table (7,500 at 40% up to 14,480 at 100%). The team caps it at 75%, which is
 Guesses: the front wheel radius (22.6 mm, the CAD shows 19.0 mm), where the battery and ESCs sit (the CAD has none; the robot comes out 84% front-heavy), and tire friction.
 `docs/sources/jormungandr_notes.md` lists them. Only the fork config is built, and the leftover hammersaw plates, casting mold and duplicate uprights in the STEP are removed by the build script.
 No PN profile is trained for it yet.
+
+## Mech Tyson
+
+Mech Tyson (CRC "Team 5", Dec 2026) is a 3 lb vertical spinner. A two-tooth steel bar (tip radius 38 mm) spins on a live shaft
+between two uprights, in a notch at the front of a machined U-shaped billet, behind a full-width printed wedge. The BadAss
+2310-900 kV weapon motor sits under the bar and the belt runs straight on its can (1.047:1). A Repeat gearmotor drives each
+rear wheel, and the front wheels are belted 1:1. The belts aren't drawn, but every wheel has the same moulded pulley.
+
+The BOM only lists the motors, so most numbers are guesses (`docs/sources/mech_tyson_notes.md` lists them):
+- Materials: steel bar, 6061 billet, top plate and uprights, printed wedge, guards and wheels.
+- Battery and ESCs: a 4S 650 mAh pack and the ESCs, neither in the CAD.
+- Drive: Bink's Repeat Drive Max numbers (2100 kV, 27:1, 8 A).
+
+It comes out at **2.55 lb as designed**, and Aaron chose to keep that rather than scale it to the 3 lb limit (the mass slider can change it). The STEP's top-plate
+component holds a stacked copy of the billet, which the build script drops.
+
+Behaviour the sim produces:
+- Top speed 8.7 ft/s.
+- Weapon: 12,070 rpm at 100% (0 → 90% in 0.56 s). Its L of 0.14 N·m·s is about Bink's at 50%.
+- Weight split: 77% on the front wheels.
+- Gyro: a full-stick spin turn tips it at 60% weapon and gyro-flips it at 82% and above.
+- The wedge and billet sit 5 mm off the floor in the CAD, so Bink's floor-level plow gets under it.
+
+No PN profile is trained for it.
 
 ## What's modelled (and from where)
 
@@ -448,11 +475,11 @@ hueysim/bench.py         headless scenario scoring (points/min), scenario sets p
 hueysim/tune.py          gain search (Optuna TPE), resumable, fresh-seed re-check, PN profiles
 presets/                 saved settings; presets/pn/<robot>_<arena>.json = PN profiles the panel auto-loads
 tuning_runs/             tuning logs (not in git)
-models/meshes/<robot>/   CAD-derived visual + collision meshes and derived inertias (bink, apollo, benny, beater, mommy_issues, jormungandr)
+models/meshes/<robot>/   CAD-derived visual + collision meshes and derived inertias (bink, apollo, benny, beater, mommy_issues, nardo_fork, jormungandr, mech_tyson)
 models/meshes/huey_legacy/  the old Huey meshes
 models/textures/         generated floor textures (+ your logo.png)
 tools/make_floor.py      floor texture generator
-tools/robot_import/      CAD -> robot model scripts (build_apollo.py from STL, build_benny.py / build_beater.py / build_mommy.py / build_nardo.py / build_jormungandr.py from STEP)
+tools/robot_import/      CAD -> robot model scripts (build_apollo.py from STL, build_benny.py / build_beater.py / build_mommy.py / build_nardo.py / build_jormungandr.py / build_mech_tyson.py from STEP)
 tools/dev/characterize_robot.py  physics sanity check for any robot
 docs/reports/            tuning and slider-effects reports
 docs/sources/            the team's design reports and BOMs the robot models come from

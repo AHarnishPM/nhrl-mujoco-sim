@@ -12,19 +12,22 @@ Unzip `nhrl-mujoco-sim.zip` anywhere. It creates a folder called `huey-mujoco-si
 macOS / Linux:
 
 ```bash
-cd huey-mujoco-sim
-python3 -m venv .venv
+cd nhrl-mujoco-sim
+python3.13 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements.txt -r requirements-fast.txt
 ```
+
+Use Python 3.13 (from python.org) if you can; 3.10+ works. If `python3` is Anaconda's (check with
+`python3 --version`), name the version as above so the venv doesn't inherit it.
 
 Windows (PowerShell):
 
 ```powershell
-cd huey-mujoco-sim
-py -m venv .venv
+cd nhrl-mujoco-sim
+py -3.13 -m venv .venv
 .venv\Scripts\Activate.ps1
-pip install -r requirements.txt
+pip install -r requirements.txt -r requirements-fast.txt
 ```
 
 If PowerShell refuses to run `Activate.ps1`, run
@@ -32,6 +35,11 @@ If PowerShell refuses to run `Activate.ps1`, run
 
 `requirements.txt` installs four packages: `mujoco`, `numpy`, `scipy` and `trimesh`. That is
 everything the sim needs.
+
+**Faster (included above):** `requirements-fast.txt` adds Numba, which compiles the tire
+model (the biggest Python cost per physics step). Same results bit for bit; about 1.3–1.7× faster
+overall, most at close range. If Numba is missing, or doesn't support your numpy yet, the sim
+quietly uses the Python version. `NHRL_NO_JIT=1` forces the Python version.
 
 ## 3. Run
 

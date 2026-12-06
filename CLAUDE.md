@@ -27,6 +27,7 @@ docs and `INSTALL.md` for setup. The longer write-ups are in `docs/reports/`.
   - **Jörmungandr** ("Jorm"): an 11.86 lb one-tooth vertical spinner by the Sportsman subteam (Fall 2025), same drive as Apollo/Benny.
   - **Beater B. Barker** ("Beater"): a 14.1 lb (minibot bonus) beater-bar vertical spinner by the
     Kinetic subteam (2023–24) with a **counter-rotating anti-gyro flywheel** on its own motor.
+  - **Mech Tyson**: a 3 lb vertical spinner by CRC "Team 5" (Dec 2026): two-tooth bar behind a full-width wedge, belted 4WD.
 - **Two sims exist:**
   1. `html_sandbox/*.html` is a single-file kinematic browser game, built first. It's for fast
      what-ifs and has no real physics.
@@ -57,7 +58,8 @@ docs and `INSTALL.md` for setup. The longer write-ups are in `docs/reports/`.
 ## 2. Quick start
 
 ```bash
-pip install -r requirements.txt          # mujoco, numpy, scipy, trimesh
+python3.13 -m venv .venv && source .venv/bin/activate      # once (then just `source .venv/bin/activate`)
+pip install -r requirements.txt -r requirements-fast.txt   # mujoco 4.1.0, numpy, scipy, trimesh + numba (compiled tires)
 python run.py                            # game at http://127.0.0.1:8765 (start screen: arena, P1 / P2 robots + drivers)
 python run.py --tuning                   # the tuning panel (ours vs opponent, stats per mode), as before Dec 6 2026
 python run.py --config presets/bink_pn_tuned.json
@@ -72,7 +74,11 @@ Tools need `pip install -r requirements-tools.txt` (fast-simplification, Pillow,
 Tuning needs `optuna` (default sampler). Batch workers set `NHRL_HEADLESS=1` (no visual meshes: same
 physics, ~130 MB per worker instead of 550–780 MB). Aaron's Mac: MacBook Air M2, disk nearly full, so
 use `--jobs 7` (6 if the panel is open too) and keep it plugged in.
-Tested: Python 3.13, mujoco 4.1.0, numpy 2.5, scipy 1.18, trimesh 5.2.
+Tested (Dec 6 2026, the repo's `.venv`): Python 3.13.12 (python.org build), mujoco 4.1.0, numpy 2.5.5, numba 0.68.1,
+scipy 1.18.1, trimesh 5.2.2, optuna 5.1.0. **Activate `.venv` first:** on Aaron's Mac a bare `python`/`python3` is anaconda's
+3.11 (numpy 2.2, no working numba), which runs the sim noticeably slower. `.claude/launch.json` uses `.venv/bin/python`.
+Measured (Dec 6 2026): Python 3.13 vs 3.11 makes no difference with numba (both ~4.5x real time, Bink vs Bink); numba is what
+matters. Scores were identical across 3.11/3.13 and numba on/off.
 On macOS the native `--viewer` needs `mjpython`. The browser 3D view (V key) replaces it.
 
 ---------------------------------------------------------------------------------------------------
@@ -89,6 +95,7 @@ hueysim/
   sim.py                    Sim: build/apply_live/calibrate, camera model, control tick, contact scoring,
                             hit/flip/energy stats, adaptive timestep, snapshot() for the UI; drivers for both slots
   damage.py                 weapon bite (impulse per tooth catch) + damage (hit points, wheels, KO)
+  tires.py, tires_jit.py     tire/slider/foot friction outside MuJoCo's solver; optional Numba kernel for the tire loop
   control.py                Python port of the team's ram_ram (PID, Estimator, Ram: legacy/pn/intercept)
   opponents.py              scripted opponents + keyboard_command() (PVP-aware)
   server.py                 stdlib ThreadingHTTPServer: UI, /state, /param, /keys, /action, /config, /match, /robots,
@@ -97,8 +104,8 @@ hueysim/
   tune.py                   gain search (Optuna TPE default / random), resume from log, --validate-only, --profile
   web/index.html            control panel (2D canvas + three.js 3D view); web/vendor = three.js 0.170 (MIT)
 models/
-  robots/<id>/robot.json    bink, bink_noplow, box3, box12 (placeholder), apollo, benny, beater, mommy_issues, nardo_fork, jormungandr
-  meshes/bink/, meshes/apollo/, meshes/benny/, meshes/beater/, meshes/jormungandr/   visual STLs + convex collision hulls (col_*.stl) + derived json
+  robots/<id>/robot.json    bink, bink_noplow, box3, box12 (placeholder), apollo, benny, beater, mommy_issues, nardo_fork, jormungandr, mech_tyson
+  meshes/bink/, meshes/apollo/, meshes/benny/, meshes/beater/, meshes/jormungandr/, meshes/mech_tyson/   visual STLs + convex collision hulls (col_*.stl) + derived json
   meshes/huey_legacy/       old Huey meshes (unused)
   textures/nhrl_floor_{3lb,12lb}.png   floors rebuilt from real footage (section 9)
 presets/                    bink_pn_tuned.json, bink_legacy_tuned.json, bink_tuning_raw.json, old_huey_model/
@@ -110,6 +117,7 @@ tools/
   robot_import/build_beater.py     CAD STEP -> Beater model (imports Benny's helpers; BOM masses; mirrors missing parts)
   robot_import/build_nardo.py      CAD STEP -> Nardo fork config (walker treads, 4-bar lifter, feet; rebuilds the side walls, moves the battery)
   robot_import/build_jormungandr.py CAD STEP -> Jörmungandr fork config (drops stray hammersaw plates/mold/duplicate uprights; BOM + guessed electronics masses)
+  robot_import/build_mech_tyson.py CAD STEP -> Mech Tyson (drops the stacked billet copy; BOM motors + guessed materials/electronics)
   robot_import/build_mommy.py      CAD STEP -> Mommy Issues (arm weapon, floor sliders, paint by face normal from the render)
   floor_reconstruction/            homography/clean/render helpers used to make the floors
   make_floor.py                    procedural fallback floor
@@ -117,7 +125,7 @@ tools/
 html_sandbox/               bink_guidance_sim.html (current), huey_guidance_sim.html (older)
 docs/reports/               bink_mujoco_tuning_report.md, huey_html_slider_effects_report.md
 docs/sources/               the team's Kinetic semester reports (Fall 2023 – Spring 2026) and BOMs (PBK, Apollo,
-                            Beater) the robots were built from; see docs/sources/README.md. CAD files are not in git
+                            Beater, Mech Tyson) the robots were built from, + notes (nardo, jormungandr, mech_tyson); see docs/sources/README.md. CAD files are not in git
 INSTALL.md, README.md, requirements*.txt
 ```
 
@@ -173,7 +181,13 @@ INSTALL.md, README.md, requirements*.txt
     ellipse, backward-Euler so it's stable), via `xfrc_applied` with a one-step lag.
     eps = max(`tireCreep`, `tireSlip` × wheel ground speed).
   - **Always advance the sim with `tires.step(m, d, tires, n)`**, never bare `mj_step`
-    (Sim.step, calibrate, characterize_robot.py). Cost ≈ 1.6× per step.
+    (Sim.step, calibrate, characterize_robot.py).
+  - Speed (Dec 6 2026): `Tires.update` was the biggest Python cost per step (31 µs vs mj_step 26 µs for Bink vs Bink).
+    Now it's a lean pure-Python loop (19 µs; plain floats, one pass over the contact list) plus an **optional Numba
+    kernel** `hueysim/tires_jit.py` (3 µs; `requirements-fast.txt`; `NHRL_NO_JIT=1` turns it off; falls back to Python
+    if numba is missing or fails). The two paths are **bit-identical**: keep the same operations in the same order in
+    both, and use `math.sqrt` rather than `** 0.5` (Numba lowers `** 0.5` to a hardware sqrt; libm `pow` can differ in the last bit).
+    Not in the packaged app yet (Numba's disk cache needs a writable source tree).
   - Rubber: the robot's TireMu both ways. **Cleats** (wheel `"tread": "cleat"`: Apollo rears,
     Benny and Beater all four): μ = slide + (peak − slide)·exp(−(v_slip/v_break)²),
     v_break = max(`cleatBreakV`, `cleatBreakSlip` × vroll). Peak `cleatMuLong` 1.3 / `cleatMuLat` 1.2
@@ -526,7 +540,8 @@ INSTALL.md, README.md, requirements*.txt
   - Wheelies to ~24° on a full-throttle launch.
   - Servo: upright → 100% in 0.12 s, → 50% in 0.14 s, → 0% (wrapped under) in 0.42 s with ~30° nose
     lift; peak 10.4 rad/s. A single jump 0% → 100% flips it over backwards (the arm levers out from under).
-  - Self-rights from inverted at any setting. Inverted, the wheels don't reach the floor.
+  - Usually self-rights from inverted, but the arm flip can leave it balanced on its end: a 64-pose drop sweep landed upright
+    59% of the time on MuJoCo 4.1.0 (72% on 3.7.0; both land on end sometimes). Inverted, the wheels don't reach the floor.
 
 ### Nardo (Sportsman subteam, 2025 revamp, fork config) — `nardo_fork`
 - **Sources:** `Final Assembly.step` (Fusion, mm; fork config, 8 treads), Sportsman Fall 2023 / Spring 2024 reports, Nardo BOM, the 2025 revamp BOM, all
@@ -572,6 +587,29 @@ INSTALL.md, README.md, requirements*.txt
   table (40% → 7,500 … 100% → 14,480 rpm), drag 3.7%; the sim reproduces 8,699 / 10,190 / 13,690 / 14,470 at 50/60/80/100%. Team cap 75% = `competition`.
 - **Not done:** wedge config (not in the STEP), PN profile, bench `SCENARIO_SETS["12lb"]` entry (left out so tuning numbers stay comparable). It runs headless as ours
   and as the opponent (about 10–11 pts/min in the stock scenarios). Waiting on Aaron's playtest and answers on the front wheel and battery position.
+
+### Mech Tyson (CRC "Team 5", 3 lb vertical spinner) — `mech_tyson`
+- **Sources:** `Mech Tyson Full CAD.step` (Fusion, mm, Dec 6 2026; the USDZ was not needed) and the Team 5 BOM
+  (`docs/sources/boms/Mech_Tyson_Team5_BOM.pdf`). The BOM has only two lines: BadAss 2310-900 weapon motor (58 g; the CAD draws
+  the 2315 model) and two Repeat "Max Brushless 2006 Mk2" gearmotors (66 g each). `docs/sources/mech_tyson_notes.md` lists every guess.
+- **Build:** `python3 tools/robot_import/build_mech_tyson.py "<path>.step"` (~10 s; imports Benny's helpers). CAD frame: mm, x lateral
+  (+x = left), y up, z forward. Most part names are Fusion timestamps; parts are found by component names (Chassis, Weapon, wheelbase …).
+- **Dropped:** `Top Plate:1 / Chassis:1_1`, an exact copy of the billet stacked 36.8 mm higher (its axle holes sit 37 mm too
+  high; its floor overlaps the top plate). Claude decided this alone: confirm with Aaron or the team.
+- **Geometry:** machined 6061 U-billet ("Billet Body", 1.3 mm walls) + hex-pocketed top plate; a two-tooth steel bar (tip r 38.0 mm,
+  2 teeth) on a live shaft (shaft and pulley in one body) between two uprights; axle 55 mm up, so the lowest tooth passes 17 mm above the floor.
+  The belt runs on the motor can: pulley r 15.25 / can r 14.55 = **1.047**. Wheels (printed, r 21.35 mm at the tread rib, pulley
+  moulded in): rears driven, fronts `belt_ratio` 1.0 (no belts drawn; identical pulleys). Full-width printed wedge, plus the billet:
+  **both 5.0 mm above the floor in the CAD** (kept as drawn; Bink's floor plow gets under it).
+- **Guesses:**
+  - Materials: steel bar; 6061 billet, top plate, uprights, shaft and braces; printed wedge, guards and wheels.
+  - Not in the CAD: 4S 650 mAh 80 g battery in the rear bay, 32 g of ESCs/receiver/switch, 40 g of wiring.
+  - Drive copied from Bink's Repeat Drive Max: 2100 kv, 27:1, R 0.22, 8 A (the Repeat page returned HTTP 429). 15.6 V.
+  - Weapon: R 0.20, 30 A, drag 10%. Tire μ 0.8.
+  - Total **2.55 lb as designed** (not weighed). Aaron (Dec 6 2026): keep 2.55 lb, don't scale to the 3 lb limit.
+- **Sim behaviour:** 77% front load (COM 8 mm right of centre: the weapon is offset). 8.7 ft/s; weapon 12,070 rpm at 100%, 0 → 90%
+  in 0.56 s, L 0.14 N·m·s, I 1.08e-4. Full-stick spin turns: 1,440°/s weapon off, tips at 60% weapon, gyro-flips at ≥ 82%.
+  Runs headless as ours and as the opponent. No PN profile; not in `SCENARIO_SETS`.
 
 ### Adding a new robot (procedure that worked)
 1. **Ask for CAD:** **STEP preferred** (it keeps part names and colours; see Benny), **one file
@@ -824,7 +862,10 @@ INSTALL.md, README.md, requirements*.txt
   (automatic when frozen): loading page from a stub server before mujoco is imported, free port, reopens the page if already
   running, log + cwd in `~/Library/Logs/NHRL Sim` / `%LOCALAPPDATA%\NHRL Sim`, Quit button (`/action quit`, app only), quits when
   the last page id unregisters (`/hb?id=`, `/bye?id=`, `Runner.pages`). macOS app has no Dock icon (`LSUIElement`). Builds pin
-  mujoco 3.7.0 and numpy < 2.5 (numpy 2.5 rejects `float()` of 1-element arrays: tires.py/damage.py now use `.item()`).
+  mujoco-core 4.1.0 (only the module: no Studio / glfw / PyOpenGL; Intel Mac: mujoco 3.7.0) and numpy < 2.5 (numpy 2.5 rejects `float()` of 1-element arrays: tires.py/damage.py now use `.item()`).
+  The app bundles numba (compiled tire model): 0.68.1, or 0.62.1 on Intel Macs (last x86_64 macOS wheels). `tires_jit` ships as a
+  real .py (`module_collection_mode`) so numba can cache the kernel in `NUMBA_CACHE_DIR` = the app's log folder `numba-cache/`
+  (never inside the signed bundle); the smoke test fails if `/spec` "tiresJit" is false.
   Unsigned: first launch needs Privacy & Security → Open Anyway (macOS) / SmartScreen "Run anyway" (Windows).
 
 ---------------------------------------------------------------------------------------------------
@@ -870,6 +911,8 @@ INSTALL.md, README.md, requirements*.txt
   the drive motor R, current limit, tire and slider μ are guesses (section 6). Ask the team what gearbox
   the drive actually uses,
   and whether it was ever built and weighed. The PN gains were tuned for Bink, not this.
+- **Mech Tyson:** weight, battery (4S assumed), Repeat gear ratio, ESCs, bar material and whether the 5 mm wedge gap is
+  intended are all unconfirmed (`docs/sources/mech_tyson_notes.md` lists questions for the team). The stacked billet copy was dropped without asking.
 - **Box12** is a placeholder. Replace it with real 12 lb robots: other Jörmungandr configs pending, and
   possibly an Apollo variant without the short forks (the team removed them at competition).
 - **12 lb tuning:** only Benny has a profile (section 7). Apollo and Beater 12 lb profiles are not
@@ -880,6 +923,14 @@ INSTALL.md, README.md, requirements*.txt
   offered but not decided.
 - **Weapon-speed switching:** lower while navigating, raise to attack. It should be modelled
   (manual sliders exist), then gains retuned.
+- **MuJoCo 4.1.0 (adopted Dec 6 2026; Aaron: small physics differences from 3.7.0 are fine, maybe more correct).** Bare `mj_step`
+  15–36% faster, whole sim 1.06–1.34x (up to 1.37x at close range); no code changes. Compared with 3.7.0: `characterize_robot.py`
+  steady numbers identical (wheel loads, rpm, spin-up, top speed, weapon-off spin); only chaotic tipping tests moved (full-stick
+  turns at high weapon power, hard-reverse wheelies; e.g. Beater 82% + flywheel no longer flips, Mech Tyson tips faster). Nardo walking
+  identical. Bench (60 s, 2–3 seeds): 3 lb 23.4 → 23.8 pts/min, 12 lb Benny profile 11.2 → 12.1, per-scenario shifts both ways
+  (noise level). Mommy Issues lands upright after the arm flip less often (59% vs 72%, borderline). Waiting on Aaron's playtest;
+  PN profiles were tuned on 3.x (and before tires.py), so a retune would be on top of that anyway.
+  **Intel Macs stay on 3.7.0** (requirements.txt / requirements-app.txt markers): MuJoCo ships no x86_64 macOS wheels after 3.10.0.
 - **Measure on the real robots:** pipeline latency, NHRL-floor tire μ, gyro-limited turn rate vs
   weapon power, top speeds. These are the inputs that move the optimal gains most.
 - **Bite/damage** (section 5) are on by default, so bench/tune scores aren't comparable with runs from
@@ -903,3 +954,5 @@ INSTALL.md, README.md, requirements*.txt
   Nardo top speed before any PN retune.
 - Later (Dec 3 2026): Jörmungandr fork config imported (`jormungandr`; section 6). Loads and runs headless as ours and as the opponent. Uncommitted at the time of writing.
   Open: front wheel radius (22.6 mm assumed), battery/ESC position, tire μ; no PN profile yet.
+- Later (Dec 6 2026): Mech Tyson imported (`mech_tyson`, 3 lb Team 5 vertical spinner; section 6). Loads in the panel (2D/3D) and runs headless
+  both ways. Uncommitted at the time of writing. Waiting on Aaron's playtest and the team's answers (weight, battery, gearing, wedge height).

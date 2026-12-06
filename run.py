@@ -73,6 +73,9 @@ def main():
         sim = Sim(cfg)
         print(f"Calibrated {sim.hspec['name']} (weapon at {sim.P['hWpn']:.0%}): top speed {sim.P['calSpeed']:.1f} ft/s, "
               f"spin {sim.P['calSpin']:.0f} deg/s", flush=True)
+        from hueysim import tires_jit
+        print(f"Tire model: {'compiled (numba ' + tires_jit.version() + ')' if tires_jit.AVAILABLE else 'Python (pip install -r requirements-fast.txt for ~1.5x speed)'}",
+              flush=True)
         runner = Runner(sim, ui="tuning" if a.tuning else "game")
         runner.app = app
         runner.start()
@@ -130,6 +133,9 @@ def app_setup():
         log = open(d / "nhrl-sim.log", "w", buffering=1, encoding="utf-8")
         sys.stdout = sys.stderr = log
     print(f"{APP_NAME} starting ({time.strftime('%Y-%m-%d %H:%M:%S')}); log folder {d}", flush=True)
+    # numba's compiled-code cache (hueysim/tires_jit.py): never inside the signed, possibly read-only app bundle.
+    # Must be set before numba is imported.
+    os.environ.setdefault("NUMBA_CACHE_DIR", str(d / "numba-cache"))
 
 
 def sim_already_running(host: str, port: int) -> bool:

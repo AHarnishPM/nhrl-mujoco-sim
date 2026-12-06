@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import numpy as np
 
 from . import model as M
+from . import tires_jit
 from .params import pn_profile, robot_scoring, RESET_KEYS, SPEC, coerce
 from .sim import Sim, new_stats
 
@@ -258,7 +259,7 @@ def make_handler(runner: Runner):
             if path == "/spec":
                 with runner.lock:
                     return self._send(200, {"spec": SPEC, "values": runner.sim.P, "resetKeys": sorted(RESET_KEYS), "ui": runner.ui,
-                                           "app": runner.app})
+                                           "app": runner.app, "tiresJit": tires_jit.AVAILABLE})
             if path == "/robots":
                 return self._send(200, runner.robots())
             if path == "/config":

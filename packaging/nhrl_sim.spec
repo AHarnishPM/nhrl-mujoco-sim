@@ -35,6 +35,9 @@ a = Analysis(
     hiddenimports=["hueysim.server", "hueysim.sim", "scipy.spatial", "trimesh"],
     excludes=excludes,
     noarchive=False,
+    # numba caches compiled code next to a real source file (keyed on its path and mtime): ship tires_jit as a .py,
+    # not only inside the PYZ, so the kernel compiles once (~1 s) and later launches load it from NUMBA_CACHE_DIR
+    module_collection_mode={"hueysim.tires_jit": "py"},
 )
 pyz = PYZ(a.pure)
 

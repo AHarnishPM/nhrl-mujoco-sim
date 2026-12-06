@@ -1063,7 +1063,13 @@ async function poll() {
   } catch (e) { document.getElementById('conn').style.display = 'block'; }
   inflight = false;
 }
-function frame() { if (quitting) return; poll(); draw(); requestAnimationFrame(frame); }
+// poll at most ~60 Hz: on 120 Hz screens every poll costs the sim thread ~0.5-1 ms of Python under its lock
+let lastPoll = 0;
+function frame(now) {
+  if (quitting) return;
+  if (!(now - lastPoll < 15)) { lastPoll = now; poll(); }
+  draw(); requestAnimationFrame(frame);
+}
 // the packaged app quits a few seconds after its last tab closes (run.py); a hidden tab stops animating, so it sends a heartbeat
 const PAGE_ID = Math.random().toString(36).slice(2, 12);
 const heartbeat = () => { if (!quitting) fetch('/hb?id=' + PAGE_ID).catch(() => {}); };

@@ -1,6 +1,10 @@
 # NHRL MuJoCo sim: what `python run.py` needs.
-# Tested with Python 3.13, mujoco 4.1.0, numpy 2.5.3, scipy 1.18.1, trimesh 5.2.2.
-mujoco>=3.2
+# Tested with Python 3.13.12, mujoco 4.1.0, numpy 2.5.5, scipy 1.18.1, trimesh 5.2.2 (+ numba 0.68.1, requirements-fast.txt).
+# mujoco is pinned to the version the packaged app ships (the app uses only mujoco-core, the module itself; this full
+# package adds glfw/PyOpenGL for `run.py --viewer` and MuJoCo Studio). Upgrading from 3.x: `pip uninstall mujoco` first,
+# because 4.x moved the module into mujoco-core and an in-place upgrade can delete the new files.
+mujoco==4.1.0; sys_platform != "darwin" or platform_machine != "x86_64"
+mujoco==3.7.0; sys_platform == "darwin" and platform_machine == "x86_64"     # Intel Macs: no MuJoCo wheels after 3.10
 numpy>=1.24
 scipy>=1.10
 trimesh>=4.0
