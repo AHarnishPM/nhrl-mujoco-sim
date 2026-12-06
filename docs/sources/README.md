@@ -21,6 +21,7 @@ cite these (motor/ESC choices, measured weapon speeds, battery tests, weights).
 | `boms/PBK_BOM_Mk1.5.xlsx` | Bink (Peter Bar Kit) | |
 | `boms/Apollo_BOM_V2.xlsx` | Apollo | units mixed oz/g: use the "Weight in 1 Copy [lb]" column |
 | `boms/Beater_B_Barker_BOM.xlsx` | Beater B. Barker | total 14.113 lb (counts both battery lines) |
+| `boms/Mech_Tyson_Team5_BOM.pdf` | Mech Tyson | only the weapon motor and drive gearmotors filled in |
 
 ## Nardo (Sportsman subteam)
 
@@ -31,6 +32,10 @@ documents themselves are not copied here), plus what the STEP showed and which n
 
 `jormungandr_notes.md` summarises the Fall 2025 Sportsman report, the BOM and speccer (measured weapon rpm table), what the STEP showed (and which stray
 bodies were removed), and which numbers are guesses.
+
+## Mech Tyson (Team 5)
+
+`mech_tyson_notes.md` lists what the STEP showed (and the stacked chassis copy that was dropped), the two BOM lines and every guess.
 
 No BOM was provided for Benny. CAD files (STEP/STL/USDZ) are not stored here; they're large and
 the import scripts in `tools/robot_import/` take their path as an argument.

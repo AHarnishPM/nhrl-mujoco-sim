@@ -1,0 +1,53 @@
+{
+ "mass_g": {
+  "Mech Tyson Full CAD / Right Wheel Guard:1": 27.8,
+  "Mech Tyson Full CAD / Left Wheel Guard:1": 27.8,
+  "Mech Tyson Full CAD / Drive Motor Brace:2": 5.2,
+  "Mech Tyson Full CAD / Drive Motor Brace:1": 5.2,
+  "Mech Tyson Full CAD / Weapon Motor Brace:1": 3.19,
+  "Mech Tyson Full CAD / Front Wheel Brace:2": 1.98,
+  "Mech Tyson Full CAD / Front Wheel Brace:1": 1.98,
+  "Mech Tyson Full CAD / Weapon shaft:1": 46.19,
+  "Mech Tyson Full CAD / Weapon Uprights:2": 23.08,
+  "Mech Tyson Full CAD / Weapon Uprights:1": 23.08,
+  "Mech Tyson Full CAD / Front Wheel Assembly:3 / Front Wheel Shaft:1_1": 3.81,
+  "Mech Tyson Full CAD / Front Wheel Assembly:3 / Wheel:1_1 / wheelbase:1_3": 13.37,
+  "Mech Tyson Full CAD / Front Wheel Assembly:2 / Front Wheel Shaft:1": 3.81,
+  "Mech Tyson Full CAD / Front Wheel Assembly:2 / Wheel:1 / wheelbase:1_2": 13.37,
+  "Mech Tyson Full CAD / Rear Drivetrain Assembly:2 / Wheel:2_1 / wheelbase:1_1": 13.37,
+  "Mech Tyson Full CAD / Rear Drivetrain Assembly:2 / Repeat Max 2006 Mk2:3_1": 66.0,
+  "Mech Tyson Full CAD / Rear Drivetrain Assembly:1 / Wheel:2 / wheelbase:1": 13.37,
+  "Mech Tyson Full CAD / Rear Drivetrain Assembly:1 / Repeat Max 2006 Mk2:3": 66.0,
+  "Mech Tyson Full CAD / Horizontal Wedge:1": 47.14,
+  "Mech Tyson Full CAD / Top Plate:1 / =>[0:1:1:28]": 57.11,
+  "Mech Tyson Full CAD / Weapon:1": 284.8,
+  "Mech Tyson Full CAD / Chassis:1": 199.19,
+  "Mech Tyson Full CAD / BA-2315-Motor:1 / 2315-Stator-Assem:1 / 2315-Mount:1": 12.3,
+  "Mech Tyson Full CAD / BA-2315-Motor:1 / Collar-4mm:1": 1.09,
+  "Mech Tyson Full CAD / BA-2315-Motor:1 / 2315-Rotor-Assem:1 / 2315-Fluxring:1": 9.85,
+  "Mech Tyson Full CAD / BA-2315-Motor:1 / 2315-Rotor-Assem:1 / 2315-Shaft:1": 3.61,
+  "Mech Tyson Full CAD / BA-2315-Motor:1 / 2315-Rotor-Assem:1 / 23mm-Endbell:1": 7.28
+ },
+ "electronics_g": {
+  "battery 4S 650 mAh": 80.0,
+  "ESCs + receiver + switch": 32.0,
+  "wiring, screws, belts": 40.0
+ },
+ "groups": {
+  "Mech Tyson Full CAD / Weapon shaft:1": "weapon",
+  "Mech Tyson Full CAD / Front Wheel Assembly:3 / Wheel:1_1 / wheelbase:1_3": "fr",
+  "Mech Tyson Full CAD / Front Wheel Assembly:2 / Wheel:1 / wheelbase:1_2": "fl",
+  "Mech Tyson Full CAD / Rear Drivetrain Assembly:2 / Wheel:2_1 / wheelbase:1_1": "rl",
+  "Mech Tyson Full CAD / Rear Drivetrain Assembly:1 / Wheel:2 / wheelbase:1": "rr",
+  "Mech Tyson Full CAD / Weapon:1": "weapon"
+ },
+ "chassis_g": 772.3657792289208,
+ "weapon_g": 330.9840488989901,
+ "total_g": 1156.840255132386,
+ "front_load_share": 0.7752966617082666,
+ "wheel_r_mm": 21.348443184581747,
+ "weapon_tip_r_mm": 38.03365833191357,
+ "weapon_belt_ratio": 1.047344525434588,
+ "wedge_bottom_mm": 5.048442934242259,
+ "billet_bottom_mm": 5.048442934242264
+}

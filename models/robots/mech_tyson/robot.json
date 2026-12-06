@@ -1,0 +1,346 @@
+{
+ "name": "Mech Tyson (CRC Team 5, 3 lb vertical spinner)",
+ "class": "3lb",
+ "mesh_dir": "../../meshes/mech_tyson",
+ "visual_parts": [
+  {
+   "mesh": "mt_body_c444444.stl",
+   "rgba": [
+    0.254,
+    0.254,
+    0.254,
+    1.0
+   ]
+  },
+  {
+   "mesh": "mt_body_c787878.stl",
+   "rgba": [
+    0.46,
+    0.476,
+    0.476,
+    1.0
+   ]
+  },
+  {
+   "mesh": "mt_body_c9c9c98.stl",
+   "rgba": [
+    0.619,
+    0.619,
+    0.587,
+    1.0
+   ]
+  },
+  {
+   "mesh": "mt_body_ca0a0a0.stl",
+   "rgba": [
+    0.635,
+    0.635,
+    0.635,
+    1.0
+   ]
+  },
+  {
+   "mesh": "mt_body_cc4c0bc.stl",
+   "rgba": [
+    0.778,
+    0.762,
+    0.73,
+    1.0
+   ]
+  },
+  {
+   "mesh": "mt_body_cdc5858.stl",
+   "rgba": [
+    0.857,
+    0.349,
+    0.349,
+    1.0
+   ]
+  },
+  {
+   "mesh": "mt_body_ce4ecec.stl",
+   "rgba": [
+    0.905,
+    0.921,
+    0.937,
+    1.0
+   ]
+  }
+ ],
+ "team_markers": [
+  [
+   0.0162,
+   -0.0699,
+   0.0496
+  ],
+  [
+   0.0162,
+   0.0699,
+   0.0496
+  ]
+ ],
+ "team_marker_r": 0.012,
+ "collision": {
+  "body_hulls": [
+   "col_billet_rear",
+   "col_billet_l",
+   "col_billet_r",
+   "col_upright0",
+   "col_upright1",
+   "col_guard_l0",
+   "col_guard_l1",
+   "col_guard_l2",
+   "col_guard_l3",
+   "col_guard_l4",
+   "col_guard_l5",
+   "col_guard_r0",
+   "col_guard_r1",
+   "col_guard_r2",
+   "col_guard_r3",
+   "col_guard_r4",
+   "col_guard_r5",
+   "col_wpn_motor"
+  ],
+  "wedge_hulls": [
+   "col_wedge0_0",
+   "col_wedge1_0",
+   "col_wedge1_1",
+   "col_wedge1_2",
+   "col_wedge1_3",
+   "col_wedge1_4",
+   "col_wedge1_5",
+   "col_wedge1_6",
+   "col_wedge1_7",
+   "col_wedge1_8",
+   "col_wedge1_9",
+   "col_wedge1_10",
+   "col_wedge1_11",
+   "col_wedge1_12",
+   "col_wedge1_13",
+   "col_wedge1_14",
+   "col_wedge2_0"
+  ],
+  "body_boxes": []
+ },
+ "footprint": {
+  "x": [
+   -0.0633,
+   0.1123
+  ],
+  "half_width": 0.1154
+ },
+ "mass_lb": 2.55,
+ "mass_notes": "As designed, estimated: 2.55 lb (not weighed; the BOM has no total). BOM weights for the weapon motor (BadAss 2310-900, 58 g) and the two Repeat gearmotors (66 g each); every other part is CAD volume x a guessed density: steel bar, 6061 billet / top plate / uprights / shaft / braces, printed wedge, guards and wheels. Battery (4S 650 mAh, 80 g, rear bay), ESCs + receiver + switch (32 g) and wiring/screws/belts (40 g) are not in the CAD: guessed. The stacked copy of the billet in the STEP's top-plate component is dropped. Kept at the estimate (Aaron), not scaled to the 3 lb limit.",
+ "chassis_com_cad": [
+  8e-05,
+  -0.00579,
+  0.02476
+ ],
+ "chassis_inertia_full": [
+  0.0028498187458569227,
+  0.001512651395798026,
+  0.0041336508809571605,
+  8.456150861443027e-05,
+  -1.0954265177938219e-05,
+  3.228031401289277e-06
+ ],
+ "chassis_mass_nominal": 0.7724,
+ "chassis_inertia_box": [
+  0.2,
+  0.19,
+  0.055
+ ],
+ "extra_masses": [],
+ "wheels": [
+  {
+   "name": "fl",
+   "side": "l",
+   "driven": false,
+   "pos": [
+    0.03176,
+    0.10227,
+    0.02135
+   ],
+   "radius": 0.02135,
+   "half_width": 0.00127,
+   "mass": 0.0134,
+   "visual_parts": [
+    {
+     "mesh": "mt_wheel_fl_ca0a0a0.stl",
+     "rgba": [
+      0.635,
+      0.635,
+      0.635,
+      1.0
+     ]
+    }
+   ],
+   "belt_ratio": 1.0
+  },
+  {
+   "name": "fr",
+   "side": "r",
+   "driven": false,
+   "pos": [
+    0.03174,
+    -0.10227,
+    0.02135
+   ],
+   "radius": 0.02135,
+   "half_width": 0.00127,
+   "mass": 0.0134,
+   "visual_parts": [
+    {
+     "mesh": "mt_wheel_fr_ca0a0a0.stl",
+     "rgba": [
+      0.635,
+      0.635,
+      0.635,
+      1.0
+     ]
+    }
+   ],
+   "belt_ratio": 1.0
+  },
+  {
+   "name": "rl",
+   "side": "l",
+   "driven": true,
+   "pos": [
+    -0.03174,
+    0.10227,
+    0.02135
+   ],
+   "radius": 0.02135,
+   "half_width": 0.00127,
+   "mass": 0.0134,
+   "visual_parts": [
+    {
+     "mesh": "mt_wheel_rl_ca0a0a0.stl",
+     "rgba": [
+      0.635,
+      0.635,
+      0.635,
+      1.0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "rr",
+   "side": "r",
+   "driven": true,
+   "pos": [
+    -0.03176,
+    -0.10227,
+    0.02135
+   ],
+   "radius": 0.02135,
+   "half_width": 0.00127,
+   "mass": 0.0134,
+   "visual_parts": [
+    {
+     "mesh": "mt_wheel_rr_ca0a0a0.stl",
+     "rgba": [
+      0.635,
+      0.635,
+      0.635,
+      1.0
+     ]
+    }
+   ]
+  }
+ ],
+ "coupling": "4WD: a Repeat gearmotor on each rear wheel; each front wheel belted 1:1 from the rear (same pulley moulded into every wheel; belts not drawn in the CAD).",
+ "drive": {
+  "kv": 2100,
+  "gear": 27,
+  "R": 0.22,
+  "eff": 0.85,
+  "ilim": 8,
+  "battV": 15.6,
+  "tireMu": 0.8,
+  "notes": "Repeat 'Max Brushless 2006 Mk2' beetleweight gearmotor per side (BOM). kv 2100 / 27:1 / R 0.22 ohm / AM32 8 A limit copied from Bink's Repeat Drive Max (the Repeat page could not be read: ASSUMED). Battery not in the BOM: ASSUMED 4S at 15.6 V under load. Printed wheels, contact r 21.3 mm (the tread rib); tireMu 0.8 is a guess (as Bink)."
+ },
+ "weapon": {
+  "type": "vertical",
+  "axle": [
+   0.06095,
+   -0.0142,
+   0.05501
+  ],
+  "axis": [
+   0,
+   -1,
+   0
+  ],
+  "mass": 0.331,
+  "inertia": [
+   [
+    6.212058654376142e-05,
+    -1.483476171336782e-14,
+    -3.750973551747129e-07
+   ],
+   [
+    -1.483476171336782e-14,
+    0.00010835201851851663,
+    -1.601254258077535e-19
+   ],
+   [
+    -3.750973551747129e-07,
+    -1.601254258077535e-19,
+    0.00010103184641106452
+   ]
+  ],
+  "tip_r": 0.038,
+  "teeth": 2,
+  "half_width": 0.0095,
+  "hulls": [
+   "col_blade00",
+   "col_blade01",
+   "col_blade02",
+   "col_blade03",
+   "col_blade04",
+   "col_blade05",
+   "col_blade06",
+   "col_blade07",
+   "col_blade08",
+   "col_blade09",
+   "col_blade10",
+   "col_blade11",
+   "col_blade12",
+   "col_blade13",
+   "col_blade14",
+   "col_blade15",
+   "col_blade16",
+   "col_blade17",
+   "col_wpn_hub"
+  ],
+  "visual_parts": [
+   {
+    "mesh": "mt_weapon_c787878.stl",
+    "rgba": [
+     0.46,
+     0.476,
+     0.476,
+     1.0
+    ]
+   },
+   {
+    "mesh": "mt_weapon_cdc5858.stl",
+    "rgba": [
+     0.857,
+     0.349,
+     0.349,
+     1.0
+    ]
+   }
+  ],
+  "kv": 900,
+  "R": 0.2,
+  "ilim": 30,
+  "ratio": 1.0473,
+  "drag": 10,
+  "notes": "Two-tooth bar, 36.3 cc, steel ASSUMED (285 g), tip r 38.0 mm, on a live shaft with the pulley in one 6061 body, between two uprights. BadAss 2310-900kv (BOM; Rm 0.165 ohm phase-phase, 16 A continuous, 58 g; the CAD draws the 2315 model): the belt runs straight on the motor can, pulley r 15.25 / can r 14.55 = 1.047. R 0.20 adds the battery and wiring. ESC not in the BOM: 30 A limit ASSUMED. Drag 10% (as Bink) is a guess: no measured rpm."
+ }
+}
