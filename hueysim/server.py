@@ -37,6 +37,10 @@ class Runner:
         self.paused = ui == "game"
         self.stop = False
         self.message = ""
+        self.app = False                  # packaged app (run.py --app): the page shows a Quit button
+        self.pages = {}                   # open page id -> last heartbeat time; run.py quits the app when none are left
+        self.no_pages_since = time.time()
+        self.pages_seen = False
         self.thread = threading.Thread(target=self._loop, daemon=True)
 
     def start(self):
@@ -170,6 +174,27 @@ class Runner:
                 self.paused = True
             elif name == "recalibrate":
                 self.sim.calibrate()
+            elif name == "quit" and self.app:
+                self.stop = True
+
+    def page_alive(self, pid: str):
+        with self.lock:
+            self.pages[pid] = time.time()
+            self.pages_seen = True
+
+    def page_closed(self, pid: str):
+        with self.lock:
+            self.pages.pop(pid, None)
+            if not self.pages:
+                self.no_pages_since = time.time()
+
+    def open_pages(self, max_age: float) -> int:
+        """Pages heard from within max_age seconds (a killed browser never says goodbye)."""
+        with self.lock:
+            now = time.time()
+            for pid in [p for p, t in self.pages.items() if now - t > max_age]:
+                self.page_closed(pid)
+            return len(self.pages)
 
     def snapshot(self, with_poses=False):
         with self.lock:
@@ -222,7 +247,9 @@ def make_handler(runner: Runner):
                 return self._send(200, runner.scene())
             if path.startswith("/mesh/"):
                 return self._send(200, runner.mesh_bytes(int(path[len("/mesh/"):])), "application/octet-stream")
-            if path == "/favicon.ico":
+            if path == "/hb":                       # page heartbeat (on load, then every 15 s, hidden tabs too)
+                runner.page_alive(query.partition("id=")[2][:40] or "?")
+            if path in ("/favicon.ico", "/hb"):
                 self.send_response(204)
                 self.end_headers()
                 return
@@ -230,7 +257,8 @@ def make_handler(runner: Runner):
                 return self._send(200, runner.snapshot(with_poses="poses=1" in query))
             if path == "/spec":
                 with runner.lock:
-                    return self._send(200, {"spec": SPEC, "values": runner.sim.P, "resetKeys": sorted(RESET_KEYS), "ui": runner.ui})
+                    return self._send(200, {"spec": SPEC, "values": runner.sim.P, "resetKeys": sorted(RESET_KEYS), "ui": runner.ui,
+                                           "app": runner.app})
             if path == "/robots":
                 return self._send(200, runner.robots())
             if path == "/config":
@@ -239,6 +267,12 @@ def make_handler(runner: Runner):
             self._send(404, {"error": "not found"})
 
         def do_POST(self):
+            path, _, query = self.path.partition("?")
+            if path == "/bye":                  # navigator.sendBeacon from a closing / reloading page
+                runner.page_closed(query.partition("id=")[2][:40] or "?")
+                self.send_response(204)
+                self.end_headers()
+                return
             try:
                 body = self._json()
                 if self.path == "/param":

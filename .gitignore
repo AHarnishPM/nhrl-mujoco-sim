@@ -7,3 +7,7 @@ tuned*.json
 *.log
 .DS_Store
 tuning_runs/
+# packaged app (packaging/build.py)
+/build/
+/dist/
+.venv-app/

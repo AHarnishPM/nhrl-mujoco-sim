@@ -17,6 +17,10 @@ python run.py                     # the game, at http://127.0.0.1:8765
 python run.py --tuning            # the tuning panel (our robot vs the opponent, stats per logic mode)
 ```
 
+**Without Python:** a double-click app for macOS and Windows can be built (it bundles Python and every
+library). See [`packaging/README.md`](packaging/README.md). Push a `v*` tag and GitHub Actions builds the
+zips for both platforms.
+
 **Game (default).** A start screen over the arena picks the cage, the **P1** and **P2** robots
 (top-down previews at the same scale) and each one's driver: **Human** (keyboard / RC
 controller), **AI** (current `ram_ram`, PN + pointing, intercept) or a **script** (still, turret,

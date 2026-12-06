@@ -1,0 +1,58 @@
+# Builds the double-clickable NHRL Sim app for macOS (Apple Silicon + Intel) and Windows, smoke-tests each one,
+# and uploads the zips. Push a tag like v0.1.0 to also publish them on a GitHub Release; or run it by hand from
+# the Actions tab ("Run workflow") and download the zips from the run's Artifacts section.
+name: Build apps
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest        # Apple Silicon
+          - os: macos-15-intel      # Intel Macs
+          - os: windows-latest
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0            # git describe for the version
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install build requirements
+        run: python -m pip install -r packaging/requirements-app.txt
+      - name: Build, smoke-test and zip
+        env:
+          NHRL_APP_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: python packaging/build.py --smoke-test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nhrl-sim-${{ matrix.os }}
+          path: dist/*.zip
+          compression-level: 0      # already zipped
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" dist/*.zip --repo "${{ github.repository }}" \
+            --title "NHRL Sim ${{ github.ref_name }}" --generate-notes

@@ -47,6 +47,7 @@
   #start .go button{font:800 18px system-ui;padding:9px 38px;background:#a8322f;border-color:#d4534f;color:#fff;letter-spacing:.06em;margin:0}
   #start .go button:hover{background:#c13c38}
   #start .go .help{margin-top:6px}
+  #start .go button.quit{font:600 12px system-ui;padding:3px 14px;background:none;border-color:#3a3e47;color:#9aa0ab;letter-spacing:0;margin-top:10px}
   body.game .tuning-only,body.tuning .game-only{display:none}
   #viewbar{position:absolute;top:8px;right:12px;z-index:2}
   #viewbar button.on{background:#3b5a86;border-color:#5b86c4}
@@ -108,7 +109,8 @@
         <label>Driver</label><select id="stDrvO"></select><div class="keyhint" id="stKeysO"></div></div>
     </div>
     <div class="go"><button id="stGo">FIGHT!</button>
-      <div class="help">Enter = fight · Esc = this menu during a match · every slider on the right still works</div></div>
+      <div class="help">Enter = fight · Esc = this menu during a match · every slider on the right still works</div>
+      <button id="stQuit" class="quit" style="display:none">Quit</button></div>
   </div></div>
 </div>
 <div id="toast"></div><div id="conn">Lost connection to the sim server: is <code>python run.py</code> still running?</div></div>
@@ -117,7 +119,7 @@
 
   <div>
     <button id="bMenu" style="display:none" title="Pick arena, robots and drivers (Esc)">Menu</button><button id="bReset">Reset round</button><button id="bStats">Reset stats</button><button id="bPause">Pause</button><button id="bRepair" title="Restore both robots' hit points and wheels">Repair</button>
-    <button id="bSave">Save settings</button><button id="bLoad">Load settings</button><button id="bCal">Recalibrate</button>
+    <button id="bSave">Save settings</button><button id="bLoad">Load settings</button><button id="bCal">Recalibrate</button><button id="bQuit" style="display:none" title="Close the sim (it also closes by itself a few seconds after you close this tab)">Quit</button>
     <input type="file" id="fileIn" accept=".json" style="display:none">
   </div>
   <div id="hud">connecting…</div>
@@ -157,6 +159,7 @@ const DEG = Math.PI / 180, ARENA = 700;
 let PXFT = ARENA / 8;
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
 let S = null, spec = null, P = {}, resetKeys = new Set();
+let APP = false, quitting = false;   // APP: packaged app (run.py --app), which has a Quit button
 let UI = 'tuning';                 // 'game' (default: start screen, P1 / P2, health bars) or 'tuning' (python run.py --tuning)
 const trailH = [], trailO = [];
 const MODES = { legacy: 'Current', pn: 'PN', intercept: 'Intercept', manual: 'Manual', still: 'Still', turret: 'Turret',
@@ -261,6 +264,11 @@ async function loadSpec() {
   if (r.ui && r.ui !== UI) { document.body.classList.remove(UI); UI = r.ui; }
   document.body.classList.add(UI);
   document.getElementById('bMenu').style.display = UI === 'game' ? '' : 'none';
+  if (r.app) {                       // packaged app: no terminal to Ctrl+C, so offer a Quit button
+    APP = true;
+    for (const id of ['bQuit', 'stQuit']) document.getElementById(id).style.display = '';
+    document.getElementById('conn').textContent = 'The sim has stopped. Open NHRL Sim again to restart it.';
+  }
   document.getElementById('hpbars').style.display = UI === 'game' ? 'flex' : 'none';
   document.querySelector('#secStats>summary').textContent = UI === 'game' ? "Stats (P1's side, by P1's driver)" : 'Stats (per mode)';
   buildControls();
@@ -271,6 +279,14 @@ document.getElementById('bReset').onclick = e => { newRound(); e.target.blur(); 
 document.getElementById('bStats').onclick = e => { post('/action', { action: 'resetStats' }); trailH.length = trailO.length = 0; e.target.blur(); };
 document.getElementById('bPause').onclick = e => { post('/action', { action: 'pause' }); e.target.blur(); };
 document.getElementById('bRepair').onclick = e => { post('/action', { action: 'repair' }).then(() => toast('Both robots repaired')); e.target.blur(); };
+async function quitApp() {
+  if (!confirm('Quit the sim?')) return;
+  try { await post('/action', { action: 'quit' }); } catch (e) {}
+  quitting = true;
+  document.body.innerHTML = '<div style="font:16px system-ui;color:#d8dbe2;padding:40px">The sim has closed. You can close this tab.</div>';
+}
+document.getElementById('bQuit').onclick = quitApp;
+document.getElementById('stQuit').onclick = quitApp;
 document.getElementById('bCal').onclick = e => { post('/action', { action: 'recalibrate' }).then(() => toast('Recalibrated from physics')); e.target.blur(); };
 document.getElementById('bSave').onclick = async e => {
   const cfg = await fetch('/config').then(r => r.json());
@@ -1047,7 +1063,13 @@ async function poll() {
   } catch (e) { document.getElementById('conn').style.display = 'block'; }
   inflight = false;
 }
-function frame() { poll(); draw(); requestAnimationFrame(frame); }
+function frame() { if (quitting) return; poll(); draw(); requestAnimationFrame(frame); }
+// the packaged app quits a few seconds after its last tab closes (run.py); a hidden tab stops animating, so it sends a heartbeat
+const PAGE_ID = Math.random().toString(36).slice(2, 12);
+const heartbeat = () => { if (!quitting) fetch('/hb?id=' + PAGE_ID).catch(() => {}); };
+heartbeat(); setInterval(heartbeat, 15000);
+window.addEventListener('pagehide', () => navigator.sendBeacon('/bye?id=' + PAGE_ID));
+window.addEventListener('pageshow', e => { if (e.persisted) heartbeat(); });   // back/forward cache restore
 loadSpec().then(() => { renderPads(); requestAnimationFrame(frame); if (UI === 'game') openStart(); })
   .catch(() => { document.getElementById('conn').style.display = 'block'; });
 </script>

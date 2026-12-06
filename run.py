@@ -6,18 +6,28 @@
   python run.py --viewer              # also open MuJoCo's native viewer for the starting model (macOS: `mjpython run.py --viewer`)
                                       # (the browser panel has its own 3D view that follows robot / arena changes)
   python run.py --config tuned.json   # start from saved settings
+  python run.py --app                 # behave like the packaged app (see packaging/README.md): loading page,
+                                      # free port, Quit button, exits when the browser tab is closed
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
+import pathlib
+import socket
 import sys
+import threading
 import time
+import urllib.request
 import webbrowser
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
-from hueysim.server import Runner, serve
-from hueysim.sim import Sim
+APP_NAME = "NHRL Sim"
+BYE_GRACE_S = 6.0        # app mode: quit this long after the last open page is gone, unless one comes back (a reload)
+IDLE_QUIT_S = 180.0      # app mode: a page not heard from for this long is gone (browser killed). Pages send a heartbeat
+                         # every 15 s, but Chrome throttles hidden-tab timers to once a minute, so keep this well above 60 s
 
 
 def main():
@@ -29,48 +39,208 @@ def main():
     ap.add_argument("--no-browser", action="store_true", help="don't open a browser tab")
     ap.add_argument("--tuning", action="store_true",
                     help="open the tuning panel (our robot vs the opponent, as before) instead of the game's start screen")
-    a = ap.parse_args()
+    ap.add_argument("--app", action="store_true",
+                    help="packaged-app behaviour (automatic when frozen by PyInstaller)")
+    a, _ = ap.parse_known_args()          # parse_known_args: macOS can hand a double-clicked app extra arguments
+    app = a.app or getattr(sys, "frozen", False)
+
+    cfg = json.load(open(a.config)) if a.config else {}
+    if not a.tuning:
+        cfg["randomSpawn"] = False          # the game starts both robots in their painted corners (the checkbox can change it)
+
+    stub = None
+    if app:
+        app_setup()
+        if not a.no_browser and sim_already_running(a.host, a.port):
+            print(f"{APP_NAME} is already running: opening it.", flush=True)
+            webbrowser.open(f"http://{a.host}:{a.port}")
+            return 0
+        a.port = free_port(a.host, a.port)
+        stub = LoadingServer(a.host, a.port)       # up in well under a second, before mujoco/numpy are imported
+        if not a.no_browser:
+            webbrowser.open(f"http://{a.host}:{a.port}")
+        a.viewer = False
 
     if a.viewer and sys.platform == "darwin" and not under_mjpython():
         print("The 3D viewer needs mjpython on macOS. Restart with:\n\n    mjpython run.py --viewer\n\n"
               "(mjpython comes with `pip install mujoco`.) Continuing with the browser panel only.\n", flush=True)
         a.viewer = False
 
-    cfg = json.load(open(a.config)) if a.config else {}
-    if not a.tuning:
-        cfg["randomSpawn"] = False          # the game starts both robots in their painted corners (the checkbox can change it)
-    print("Building model and calibrating drive...", flush=True)
-    sim = Sim(cfg)
-    print(f"Calibrated {sim.hspec['name']} (weapon at {sim.P['hWpn']:.0%}): top speed {sim.P['calSpeed']:.1f} ft/s, "
-          f"spin {sim.P['calSpin']:.0f} deg/s")
-    runner = Runner(sim, ui="tuning" if a.tuning else "game")
-    runner.start()
+    try:
+        from hueysim.server import Runner, serve
+        from hueysim.sim import Sim
+        print("Building model and calibrating drive...", flush=True)
+        sim = Sim(cfg)
+        print(f"Calibrated {sim.hspec['name']} (weapon at {sim.P['hWpn']:.0%}): top speed {sim.P['calSpeed']:.1f} ft/s, "
+              f"spin {sim.P['calSpin']:.0f} deg/s", flush=True)
+        runner = Runner(sim, ui="tuning" if a.tuning else "game")
+        runner.app = app
+        runner.start()
+    except Exception as e:
+        if stub is None:
+            raise
+        import traceback
+        traceback.print_exc()
+        stub.fail(f"{type(e).__name__}: {e}")     # show it on the loading page, give the page time to read it
+        return 1
+
     url = f"http://{a.host}:{a.port}"
+    if stub is not None:
+        stub.close()
     httpd = serve(runner, a.host, a.port)
-    print(f"{'Tuning panel' if a.tuning else 'Game'}: {url}   (Ctrl+C to quit)", flush=True)
-    if not a.no_browser:
+    print(f"{'Tuning panel' if a.tuning else 'Game'}: {url}   ({'Quit button in the page' if app else 'Ctrl+C'} to quit)", flush=True)
+    if not a.no_browser and not app:
         webbrowser.open(url)
 
     try:
         if a.viewer:
             run_viewer(runner)
         else:
-            while True:
-                time.sleep(1)
+            while not runner.stop:
+                time.sleep(0.5)
+                if app and app_should_quit(runner):
+                    break
     except KeyboardInterrupt:
         pass
     finally:
         runner.stop = True
         httpd.shutdown()
+    print("Stopped.", flush=True)
+    return 0
 
 
+# ---------------------------------------------------------------------------------------------------- packaged app
+def app_dir() -> pathlib.Path:
+    """Where the app keeps its log (and MuJoCo's MUJOCO_LOG.TXT): a per-user folder, since the bundle may be read-only."""
+    if sys.platform == "darwin":
+        d = pathlib.Path.home() / "Library" / "Logs" / APP_NAME
+    elif sys.platform == "win32":
+        d = pathlib.Path(os.environ.get("LOCALAPPDATA", pathlib.Path.home())) / APP_NAME
+    else:
+        d = pathlib.Path(os.environ.get("XDG_STATE_HOME", pathlib.Path.home() / ".local" / "state")) / "nhrl-sim"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def app_setup():
+    """Without a terminal (macOS .app, or a windowed build) stdout is missing or goes nowhere: log to a file instead."""
+    d = app_dir()
+    os.chdir(d)
+    if sys.stdout is None or not sys.stdout.isatty():
+        log = open(d / "nhrl-sim.log", "w", buffering=1, encoding="utf-8")
+        sys.stdout = sys.stderr = log
+    print(f"{APP_NAME} starting ({time.strftime('%Y-%m-%d %H:%M:%S')}); log folder {d}", flush=True)
+
+
+def sim_already_running(host: str, port: int) -> bool:
+    """A second double-click while the sim is already up should just reopen the page."""
+    try:
+        with urllib.request.urlopen(f"http://{host}:{port}/spec", timeout=1.5) as r:
+            return "spec" in json.load(r)
+    except Exception:
+        return False
+
+
+def free_port(host: str, port: int) -> int:
+    for p in list(range(port, port + 20)) + [0]:
+        with socket.socket() as s:
+            try:
+                s.bind((host, p))
+                return s.getsockname()[1]
+            except OSError:
+                continue
+    raise RuntimeError("no free port")
+
+
+def app_should_quit(runner) -> bool:
+    """Every page registers with an id (heartbeat) and unregisters on close, so a reload (new id in, old id out, in
+    either order) keeps the app alive and closing the last tab quits it. Also quits if no page ever shows up."""
+    if runner.open_pages(IDLE_QUIT_S):
+        return False
+    gone = time.time() - runner.no_pages_since
+    if gone > BYE_GRACE_S and runner.pages_seen:
+        print("Browser tab closed: quitting.", flush=True)
+        return True
+    if gone > IDLE_QUIT_S:
+        print(f"No browser page for {IDLE_QUIT_S:.0f} s: quitting.", flush=True)
+        return True
+    return False
+
+
+LOADING_PAGE = """<!DOCTYPE html><html><head><meta charset="utf-8"><title>NHRL Sim</title>
+<style>body{background:#16181d;color:#d8dbe2;font:16px system-ui,sans-serif;display:flex;height:100vh;margin:0;
+align-items:center;justify-content:center;text-align:center}h1{font-size:26px;margin:0 0 8px}p{color:#9aa0ab;margin:6px}
+.err{color:#ff8a80;white-space:pre-wrap;font:13px ui-monospace,Menlo,monospace;max-width:80vw}</style></head>
+<body><div><h1>NHRL Robot Combat Sim</h1><p id="msg">Starting the physics: building robots and calibrating drive&hellip;</p>
+<p id="sub">This takes a few seconds.</p></div><script>
+async function check() {
+  try {
+    const r = await fetch('/spec', {cache: 'no-store'});
+    const j = await r.json();
+    if (j.spec) { location.reload(); return; }
+    if (j.error) {
+      document.getElementById('msg').textContent = "The sim couldn't start:";
+      const s = document.getElementById('sub'); s.className = 'err';
+      s.textContent = j.error + '\\n\\nDetails are in the log: ' + j.log;
+      return;
+    }
+  } catch (e) {}
+  setTimeout(check, 400);
+}
+check();
+</script></body></html>"""
+
+
+class LoadingServer:
+    """Serves the loading page on the app's port while the sim builds; the real server takes the port over after."""
+
+    def __init__(self, host: str, port: int):
+        self.error = None
+        self.error_seen = threading.Event()
+        outer = self
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                if self.path.startswith("/spec"):
+                    body = json.dumps({"loading": True, "error": outer.error,
+                                       "log": str(app_dir() / "nhrl-sim.log")}).encode()
+                    ctype = "application/json"
+                    if outer.error:
+                        outer.error_seen.set()
+                else:
+                    body, ctype = LOADING_PAGE.encode(), "text/html; charset=utf-8"
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        self.httpd = HTTPServer((host, port), H)
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+    def fail(self, msg: str):
+        self.error = msg
+        self.error_seen.wait(60)
+        time.sleep(1)
+        self.close()
+
+
+# ---------------------------------------------------------------------------------------------------- native viewer
 def under_mjpython() -> bool:
     """True when launched by MuJoCo's mjpython (required for the viewer on macOS)."""
     import mujoco.viewer
     return getattr(mujoco.viewer, "_MJPYTHON", None) is not None
 
 
-def run_viewer(runner: Runner):
+def run_viewer(runner):
     """MuJoCo's native viewer, for the model that's loaded at startup only.
 
     The viewer can't swap models, and relaunching it inside one process crashes on macOS. So when you

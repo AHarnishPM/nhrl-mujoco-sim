@@ -156,7 +156,7 @@ class Bite:
         Jt = (tdir @ G).reshape(1, -1)
         x = np.zeros_like(Jt)
         mujoco.mj_solveM(m, d, x, Jt)
-        w = float(Jt @ x.T)
+        w = (Jt @ x.T).item()
         if w <= 0.0:
             return None
         lam = P["biteK"] * f * vt / w

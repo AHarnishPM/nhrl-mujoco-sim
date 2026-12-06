@@ -88,7 +88,7 @@ class Tires:
                 Je = (e @ jp).reshape(1, -1)
                 x = np.zeros_like(Je)
                 mujoco.mj_solveM(m, d, x, Je)
-                mi.append(float(Je @ x.T))
+                mi.append((Je @ x.T).item())
             self.minv.append(mi)
         self.fminv = {}                     # feet: inverse effective mass at the foot face (mean of x / y)
         for g in self.fg:
@@ -101,7 +101,7 @@ class Tires:
                 Je = (e @ jp).reshape(1, -1)
                 x = np.zeros_like(Je)
                 mujoco.mj_solveM(m, d, x, Je)
-                mi.append(float(Je @ x.T))
+                mi.append((Je @ x.T).item())
             self.fminv[g] = sum(mi) / 2
         self.sminv = {}                     # sliders: inverse effective mass at the dome bottom (mean of x / y)
         for g in self.sg:
@@ -113,7 +113,7 @@ class Tires:
                 Je = (e @ jp).reshape(1, -1)
                 x = np.zeros_like(Je)
                 mujoco.mj_solveM(m, d, x, Je)
-                mi.append(float(Je @ x.T))
+                mi.append((Je @ x.T).item())
             self.sminv[g] = sum(mi) / 2
         self.set_params(P)
 

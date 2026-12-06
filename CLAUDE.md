@@ -819,6 +819,14 @@ INSTALL.md, README.md, requirements*.txt
   always on, regardless of autoCal) and, if `pnProfiles`, its robot + arena PN profile; everything else = the sliders.
   Nothing extra runs when o is scripted (the training case).
 
+- **Packaged app (Dec 6 2026, Aaron's ask):** `packaging/` (PyInstaller spec, `build.py`, `requirements-app.txt`, README) +
+  `.github/workflows/build-apps.yml` (macOS Apple Silicon / Intel + Windows; push a `v*` tag → GitHub Release). `run.py --app`
+  (automatic when frozen): loading page from a stub server before mujoco is imported, free port, reopens the page if already
+  running, log + cwd in `~/Library/Logs/NHRL Sim` / `%LOCALAPPDATA%\NHRL Sim`, Quit button (`/action quit`, app only), quits when
+  the last page id unregisters (`/hb?id=`, `/bye?id=`, `Runner.pages`). macOS app has no Dock icon (`LSUIElement`). Builds pin
+  mujoco 3.7.0 and numpy < 2.5 (numpy 2.5 rejects `float()` of 1-element arrays: tires.py/damage.py now use `.item()`).
+  Unsigned: first launch needs Privacy & Security → Open Anyway (macOS) / SmartScreen "Run anyway" (Windows).
+
 ---------------------------------------------------------------------------------------------------
 
 ## 11. HTML sandbox (`html_sandbox/bink_guidance_sim.html`)
