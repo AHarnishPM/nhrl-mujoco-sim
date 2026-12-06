@@ -49,6 +49,12 @@
   #start .go .help{margin-top:6px}
   #start .go button.quit{font:600 12px system-ui;padding:3px 14px;background:none;border-color:#3a3e47;color:#9aa0ab;letter-spacing:0;margin-top:10px}
   body.game .tuning-only,body.tuning .game-only{display:none}
+  body.guest .host-only,body:not(.guest) .guest-only{display:none}
+  #online{display:none;background:#14202f;border:1px solid #2f4a6b;border-radius:5px;padding:6px 8px;margin:6px 0}
+  #online .link{display:flex;gap:6px;align-items:center;margin:3px 0}
+  #online code{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:#cfe3ff}
+  #online button{margin:0;padding:1px 8px}
+  #start select:disabled{opacity:.6}
   #viewbar{position:absolute;top:8px;right:12px;z-index:2}
   #viewbar button.on{background:#3b5a86;border-color:#5b86c4}
   #side{width:410px;overflow-y:auto;padding:10px 14px 30px;background:#1a1d23;border-left:1px solid #2c2f36;box-sizing:border-box}
@@ -116,15 +122,16 @@
 <div id="toast"></div><div id="conn">Lost connection to the sim server: is <code>python run.py</code> still running?</div></div>
 <div id="side">
   <h1>NHRL MuJoCo sim</h1>
+  <div id="online"><div id="onlineLinks"></div><div id="onlineSt"></div></div>
 
-  <div>
+  <div class="host-only">
     <button id="bMenu" style="display:none" title="Pick arena, robots and drivers (Esc)">Menu</button><button id="bReset">Reset round</button><button id="bStats">Reset stats</button><button id="bPause">Pause</button><button id="bRepair" title="Restore both robots' hit points and wheels">Repair</button>
     <button id="bSave">Save settings</button><button id="bLoad">Load settings</button><button id="bCal">Recalibrate</button><button id="bQuit" style="display:none" title="Close the sim (it also closes by itself a few seconds after you close this tab)">Quit</button>
     <input type="file" id="fileIn" accept=".json" style="display:none">
   </div>
   <div id="hud">connecting…</div>
-  <div id="controls"></div>
-  <details class="sec" id="secStats"><summary>Stats (per mode)</summary><div class="body">
+  <div id="controls" class="host-only"></div>
+  <details class="sec host-only" id="secStats"><summary>Stats (per mode)</summary><div class="body">
   <table id="stats"></table></div></details>
   <details class="sec" id="secPads"><summary>Controllers (USB RC transmitters)</summary><div class="body">
   <div class="help">FlySky FS-i6X (its USB cable or an FS-SM100 dongle in the trainer port) or FrSky X-Lite S/Pro
@@ -132,7 +139,7 @@
   after it sends input. Presets are starting points: press <b>Learn</b> once for each control. If the controller stops
   sending, that robot stops (like a receiver failsafe).</div>
   <div id="pads"></div></div></details>
-  <details class="sec" id="secHelp"><summary>Keys &amp; help</summary><div class="body">
+  <details class="sec host-only" id="secHelp"><summary>Keys &amp; help</summary><div class="body">
   <div class="help game-only">Pick the arena, both robots and their drivers on the start screen (<b>Menu</b> or Esc reopens it).
   <span class="p1">P1</span> is grey with a red weapon and starts in the pink corner; <span class="p2">P2</span> is blue (teal corner).
   Health bars show each robot's hit points in kJ of absorbed hit energy; at zero it's knocked out.<br>
@@ -161,6 +168,9 @@ const cv = document.getElementById('c'), ctx = cv.getContext('2d');
 let S = null, spec = null, P = {}, resetKeys = new Set();
 let APP = false, quitting = false;   // APP: packaged app (run.py --app), which has a Quit button
 let UI = 'tuning';                 // 'game' (default: start screen, P1 / P2, health bars) or 'tuning' (python run.py --tuning)
+let ROLE = 'host', JOIN = [];      // 'guest': joined online with the host's link (run.py --online); drives P2, no settings panel
+const GUEST = () => ROLE === 'guest';
+const PAGE_ID = Math.random().toString(36).slice(2, 12);
 const trailH = [], trailO = [];
 const MODES = { legacy: 'Current', pn: 'PN', intercept: 'Intercept', manual: 'Manual', still: 'Still', turret: 'Turret',
                 advance: 'Advance', juke: 'Juke', jink: 'Jink', evade: 'Evade', circle: 'Circle' };
@@ -242,14 +252,15 @@ function buildControls() {
   }
   // order: Arena & robots, then the RC controllers, then the rest; stats after scoring; help last
   const after = (ref, el) => ref.after(el);
-  if (secs.length) after(secs[0][1], document.getElementById('secPads'));
+  if (GUEST()) { const sp = document.getElementById('secPads'); root.after(sp); sp.open = true; }   // the guest has no settings, only its controller
+  else if (secs.length) after(secs[0][1], document.getElementById('secPads'));
   const scoring = secs.find(([t]) => t.startsWith('Scoring'));
   if (scoring) after(scoring[1], document.getElementById('secStats'));
   side.appendChild(help);
 }
-let paramTimers = {};
+let paramTimers = {}, paramSent = {};
 function setParam(key, value) {
-  P[key] = value;
+  P[key] = value; paramSent[key] = performance.now();
   clearTimeout(paramTimers[key]);
   paramTimers[key] = setTimeout(() => post('/param', { key, value }).then(r => {
     if (!r.ok) { toast(r.error || 'rejected'); return; }
@@ -269,6 +280,10 @@ async function loadSpec() {
     for (const id of ['bQuit', 'stQuit']) document.getElementById(id).style.display = '';
     document.getElementById('conn').textContent = 'The sim has stopped. Open NHRL Sim again to restart it.';
   }
+  ROLE = r.role || 'host'; JOIN = r.joinUrls || [];
+  document.body.classList.toggle('guest', GUEST());
+  if (GUEST()) document.getElementById('conn').textContent = "Lost connection to the host's sim (it reconnects by itself while the host is running).";
+  renderOnline();
   document.getElementById('hpbars').style.display = UI === 'game' ? 'flex' : 'none';
   document.querySelector('#secStats>summary').textContent = UI === 'game' ? "Stats (P1's side, by P1's driver)" : 'Stats (per mode)';
   buildControls();
@@ -306,7 +321,8 @@ document.getElementById('fileIn').onchange = async e => {
 const keys = new Set();
 const GAME_KEYS = new Set(['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'w', 'a', 's', 'd', ' ', 'enter', 'shift', 'q', 'e', ',', '.', 'v', 'z', 'c', '[', ']', 'escape']);
 const keyName = e => e.key === 'Shift' ? e.code.toLowerCase() : e.key.toLowerCase();   // shiftleft / shiftright
-function sendKeys() { post('/keys', { keys: [...keys] }); }
+function sendKeys() { post('/keys', { id: PAGE_ID, keys: [...keys] }).catch(() => {}); }
+setInterval(() => { if (GUEST()) sendKeys(); }, 200);   // a guest's keys expire on the host after 0.6 s (failsafe if the link drops)
 function nudgeWpn(key, d) {
   const v = Math.round(Math.min(1, Math.max(0, P[key] + d)) * 20) / 20; inputs[key] && inputs[key].set(v); setParam(key, v);
   toast(`${slotName(key[0])} ${key.endsWith('Fly') ? 'flywheel' : 'weapon'} ${(v * 100).toFixed(0)}%`);
@@ -322,7 +338,11 @@ window.addEventListener('keydown', e => {
   if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
   e.preventDefault();
   if (k === 'escape') { if (UI === 'game' && !e.repeat) openStart(); return; }
-  if (countdown.on) return;        // 3-2-1: nothing moves yet
+  if (counting()) return;          // 3-2-1: nothing moves yet
+  if (GUEST()) {                   // online guest: P2 with WASD or arrows, Q / E (or , / .) weapon, Z / C (or [ / ]) flywheel
+    if ('qe,.'.includes(k)) { nudgeWpn('oWpn', k === 'e' || k === '.' ? 0.1 : -0.1); return; }
+    if ('zc[]'.includes(k)) { nudgeWpn('oFly', k === 'c' || k === ']' ? 0.1 : -0.1); return; }
+  }
   if (k === ' ') { if (!e.repeat) post('/action', { action: 'pause' }); return; }
   if (k === 'enter') { if (!e.repeat) newRound(); return; }
   if (k === 'v') { if (!e.repeat) setView(view === '3d' ? '2d' : '3d'); return; }
@@ -453,14 +473,20 @@ function draw() {
       : f.label ? (f.pts == null ? f.label : `${f.label} ${f.pts > 0 ? '+' : ''}${f.pts}`) : (f.who === 'them' ? 'TAKEN' : `${f.wow ? 'WEAPON CLASH' : 'HIT'} ${f.v.toFixed(1)} ft/s`);
     ctx.fillText(txt, f.x + 14, f.y - 14 - 20 * a);
   }
-  if (S.paused && !startOpen && !countdown.on) { ctx.fillStyle = '#000a'; ctx.fillRect(0, 0, ARENA, ARENA); ctx.fillStyle = '#fff'; ctx.font = 'bold 28px system-ui'; ctx.fillText('PAUSED', ARENA / 2 - 60, ARENA / 2); }
+  if (S.paused && !startOpen && S.cd == null) {
+    const other = S.menuBy && S.menuBy !== ROLE;          // the other player has the start screen open
+    ctx.fillStyle = '#000a'; ctx.fillRect(0, 0, ARENA, ARENA); ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
+    ctx.font = 'bold 28px system-ui'; ctx.fillText(other ? (S.menuBy === 'host' ? 'P1 is picking the match…' : 'P2 is picking the match…') : 'PAUSED', ARENA / 2, ARENA / 2);
+    if (other) { ctx.font = '14px system-ui'; ctx.fillText('Esc opens the menu here too', ARENA / 2, ARENA / 2 + 26); }
+    ctx.textAlign = 'left';
+  }
 }
 
 const f = (x, dd = 1) => (x == null || !Number.isFinite(x)) ? '  —' : x.toFixed(dd).padStart(6);
 function updateHud() {
   const d = S.dbg || {}, c = S.cmd, st = S.stats[S.mode], G = UI === 'game';
   const nH = G ? 'P1  ' : 'ours', nO = G ? 'P2  ' : 'opp ';
-  let s = G ? `P1 ${DRIVER_NAMES[S.mode]}  vs  P2 ${DRIVER_NAMES[S.opp] || S.opp}   round ${f(S.roundT)} s${S.pvp ? '   (P1 WASD, P2 arrows)' : ''}\n`
+  let s = G ? `P1 ${DRIVER_NAMES[S.mode]}  vs  P2 ${S.guest && HUMAN.has(S.opp) ? 'online guest' : DRIVER_NAMES[S.opp] || S.opp}   round ${f(S.roundT)} s${S.pvp ? '   (P1 WASD, P2 arrows)' : ''}\n`
             : `mode  ${MODES[S.mode].padEnd(10)} round ${f(S.roundT)} s${S.pvp ? '   PVP: WASD vs arrows' : ''}\n`;
   if (S.ai.h || !G) {
     s += `${G ? 'P1 AI' : 'state'} ${S.state}\n`;
@@ -503,17 +529,17 @@ function updateStats() {
 // ------------------------------------------------------------------ game: start screen, countdown, health bars, KO
 let startOpen = false;
 const menu = { robots: null, sel: {}, wasRunning: false, started: false, busy: false };   // started: a match was begun on this page
-const countdown = { on: false, t: null };
+const counting = () => !!(S && S.cd != null && S.cd > 0);   // the server runs the 3-2-1, so both players see it
 const flash = { big: '', col: '#fff', until: 0 };
 const CLASS_DEFAULT = { '3lb': ['bink', 'bink'], '12lb': ['benny', 'apollo'] };      // when the arena changes class
 const WEAPON_NAMES = { vertical: 'vertical spinner', arm: 'servo arms', fourbar: 'four-bar lifter', none: 'no weapon' };
 
 async function openStart() {
   if (UI !== 'game' || startOpen) return;
-  cancelCountdown();
-  menu.wasRunning = !!(S && !S.paused);
-  post('/action', { action: 'hold' });
+  menu.wasRunning = !!(S && !S.paused && S.cd == null);
+  post('/action', { action: 'menu' });
   keys.clear(); sendKeys();
+  await refreshValues();           // online, the other player may have changed the match
   if (!menu.robots) {
     document.getElementById('stGo').textContent = 'Loading robots…';
     menu.robots = await fetch('/robots').then(r => r.json());
@@ -577,6 +603,8 @@ function fillDriverSel(id, key) {
   }
   s.value = menu.sel[key];
   s.onchange = () => { menu.sel[key] = s.value; s.blur(); updateStartInfo(); };
+  s.disabled = GUEST();            // drivers are the host's; the guest is P2's driver
+  if (GUEST() && key === 'opp') { s.innerHTML = '<option>You (online)</option>'; }
 }
 function robotInfo(r) {
   const lb = r.mass_lb ? `${+r.mass_lb.toFixed(2)} lb` : '';
@@ -584,6 +612,8 @@ function robotInfo(r) {
           r.class !== menu.sel.arena ? `${r.class.replace('lb', ' lb')} class` : ''].filter(Boolean).join(' · ');
 }
 function keyHint(sl) {
+  if (sl === 'o' && (GUEST() || (S && S.guest))) return GUEST() ? 'You: WASD or arrows · Shift = half · Q / E weapon · Z / C flywheel · or an RC controller'
+                                                                : 'The online guest (their keyboard or RC controller) once they press FIGHT or you pick Human';
   const sel = menu.sel, mine = sl === 'h' ? sel.mode : sel.opp, other = sl === 'h' ? sel.opp : sel.mode;
   if (AI_MODES.has(mine)) return `Drives itself from the overhead camera (${P.latency} ms latency, noise), like the real robot`;
   if (!HUMAN.has(mine)) return 'Scripted behaviour';
@@ -623,7 +653,7 @@ async function fight() {
     trailH.length = trailO.length = 0;
     menu.started = true;
     closeStart(false);
-    startCountdown();
+    if (r.values) await startCountdown();
   } catch (err) { toast('Could not start the match: ' + err.message); }
   finally { menu.busy = false; btn.textContent = 'FIGHT!'; }
 }
@@ -632,27 +662,16 @@ async function newRound() {     // Enter / Reset round: in the game, respawn and
   if (UI !== 'game') { post('/action', { action: 'reset' }); return; }
   await post('/action', { action: 'hold' });
   await post('/action', { action: 'reset' });
-  startCountdown();
+  await startCountdown();
 }
-function startCountdown() {
-  cancelCountdown();
-  countdown.on = true;
-  let n = 3;
-  const tick = () => {
-    if (n > 0) { setFlash(String(n), '#ffffff', 700); n--; countdown.t = setTimeout(tick, 650); return; }
-    countdown.on = false;
-    setFlash('FIGHT!', '#ffd479', 700);
-    post('/action', { action: 'play' });
-  };
-  tick();
-}
-function cancelCountdown() { clearTimeout(countdown.t); countdown.on = false; flash.big = ''; renderBanner(); }
+function startCountdown() { return post('/action', { action: 'countdown' }); }   // 3-2-1 on the server: it starts the sim at FIGHT
 function setFlash(big, col, ms) { flash.big = big; flash.col = col; flash.until = performance.now() + ms; renderBanner(); }
 function renderBanner() {
   const el = document.getElementById('banner');
   let big = '', sub = '', col = '#fff';
   if (UI === 'game' && !startOpen) {
-    if (flash.big && performance.now() < flash.until) { big = flash.big; col = flash.col; }
+    if (S && S.cd != null) { big = S.cd > 0 ? String(Math.ceil(S.cd / 0.65)) : 'FIGHT!'; col = S.cd > 0 ? '#ffffff' : '#ffd479'; }
+    else if (flash.big && performance.now() < flash.until) { big = flash.big; col = flash.col; }
     else if (S && S.dmg && (S.dmg.h.ko || S.dmg.o.ko)) {
       const h = S.dmg.h.ko, o = S.dmg.o.ko;
       big = h && o ? 'DOUBLE KO' : h ? 'P2 WINS' : 'P1 WINS';
@@ -689,7 +708,8 @@ function updateHpBars() {
     }
     e.nm.textContent = `${sl === 'h' ? 'P1' : 'P2'} · ${shortName(g.name)}`;
     const drv = sl === 'h' ? S.mode : S.opp;
-    e.drv.textContent = (DRIVER_NAMES[drv] || drv) + (S.pad && S.pad[sl] ? ' (RC)' : '');
+    const online = sl === 'o' && S.guest && HUMAN.has(drv);
+    e.drv.textContent = (online ? (GUEST() ? 'You (online)' : 'Online guest') : DRIVER_NAMES[drv] || drv) + (S.pad && S.pad[sl] ? ' (RC)' : '');
     const d = S.dmg && S.dmg[sl];
     if (!d) { e.fill.style.width = '100%'; e.fill.style.backgroundColor = '#5a606c'; e.v.textContent = 'damage off'; e.lost.textContent = ''; continue; }
     const frac = Math.max(0, Math.min(1, d.hp / d.max)), dec = d.max < 1000 ? 2 : 1;
@@ -861,6 +881,7 @@ function padDrive(slot, gp) {
 }
 function assignPad(slot, key) {
   padCfg[slot].id = key; savePadCfg();
+  if (GUEST()) { renderPads(); return; }        // a guest's controller drives P2 when P2's driver is human (the host's pick)
   if (key && slot === 'h' && P.mode !== 'manual') { setParam('mode', 'manual'); inputs.mode && inputs.mode.set('manual');
     toast(UI === 'game' ? 'P1 driver → Human: the controller drives P1' : 'Our logic → Manual: the controller drives our robot'); }
   if (key && slot === 'o' && P.opp !== 'keyboard') { setParam('opp', 'keyboard'); inputs.opp && inputs.opp.set('keyboard');
@@ -922,7 +943,7 @@ function padTick() {
     }
   }
   const body = {};
-  for (const slot of ['h', 'o']) {
+  for (const slot of padSlots()) {
     const gp = findPad(padCfg[slot].id);
     padLive[slot] = gp ? padDrive(slot, gp) : null;
     if (!gp || learn || calib) continue;               // robots hold still (failsafe) while learning / calibrating
@@ -945,7 +966,7 @@ function renderPads() {
   const root = document.getElementById('pads'); if (!root) return;
   root.innerHTML = '';
   const ps = allPads();
-  for (const slot of ['h', 'o']) {
+  for (const slot of padSlots()) {
     const c = padCfg[slot], gp = findPad(c.id), els = padEls[slot] = {};
     const box = document.createElement('div'); box.className = 'padslot';
     box.innerHTML = `<div class="title"><b class="${UI === 'game' ? (slot === 'h' ? 'p1' : 'p2') : ''}">${slotName(slot)}</b><span class="st"></span></div>`;
@@ -1017,8 +1038,9 @@ function renderPads() {
     root.prepend(h);
   }
 }
+const padSlots = () => GUEST() ? ['o'] : ['h', 'o'];     // an online guest only ever has P2
 function renderPadLive() {
-  for (const slot of ['h', 'o']) {
+  for (const slot of padSlots()) {
     const c = padCfg[slot], gp = findPad(c.id), els = padEls[slot], d = padLive[slot];
     if (!els.st) continue;
     const driving = S && S.pad && S.pad[slot];
@@ -1044,12 +1066,40 @@ window.addEventListener('gamepaddisconnected', e => { toast(`Controller disconne
 setInterval(padTick, 20);
 
 // ------------------------------------------------------------------ main loop
-let inflight = false, lastStats = 0, lastRoundStart = null;
-async function poll() {
-  if (inflight) return; inflight = true;
+// The server pushes the state (/stream, server-sent events, 60 Hz): no round trip per frame, which matters online.
+// Frames leave out what hasn't changed (the 2D outlines, the stats table between updates), so they're merged into S.
+let lastStats = 0, lastRoundStart = null, es = null, esPoses = null;
+function openStream() {
+  const poses = view === '3d';
+  if (es && esPoses === poses && es.readyState !== EventSource.CLOSED) return;
+  if (es) es.close();
+  esPoses = poses;
+  es = new EventSource(poses ? '/stream?poses=1' : '/stream');
+  es.onmessage = ev => onState(JSON.parse(ev.data));
+  es.onerror = () => { document.getElementById('conn').style.display = 'block'; };
+}
+function syncThrottles() {      // weapon / flywheel power can change on the other player's page
+  for (const k of GUEST() ? ['oWpn', 'oFly', 'hWpn', 'hFly'] : S.guest ? ['oWpn', 'oFly'] : []) {
+    if (S.thr[k] !== P[k] && !(performance.now() - (paramSent[k] || 0) < 500)) { P[k] = S.thr[k]; inputs[k] && inputs[k].set(S.thr[k]); }
+  }
+  if (GUEST()) { P.mode = S.mode; P.opp = S.opp; }
+}
+async function refreshValues() {
+  P = (await fetch('/spec').then(r => r.json())).values;
+  for (const [k, v] of Object.entries(P)) inputs[k] && inputs[k].set(v);
+}
+let lastVersion = null;
+function onState(f) {
   try {
-    S = await fetch(view === '3d' ? '/state?poses=1' : '/state').then(r => r.json());
+    if (lastVersion !== null && f.modelVersion !== lastVersion && (GUEST() || S.guest)) refreshValues();   // the other player's match
+    lastVersion = f.modelVersion;
+    S = S ? Object.assign(S, f) : f;
+    if (S.cd != null) {            // a match is starting (maybe from the other player's start screen)
+      menu.started = true;
+      if (startOpen && !menu.busy) closeStart(false);
+    }
     PXFT = ARENA / S.arenaFt;
+    syncThrottles(); renderOnlineStatus();
     if (view === '3d') update3d(S);
     document.getElementById('conn').style.display = 'none';
     const rs = S.t - S.roundT;
@@ -1060,23 +1110,48 @@ async function poll() {
     if (P.autoCal) for (const k of ['calSpeed', 'calSpin']) { const v = k === 'calSpeed' ? S.cal.speed : S.cal.spin; if (P[k] !== v) { P[k] = v; inputs[k] && inputs[k].set(v); } }
     updateHud(); updateHpBars(); renderBanner();
     if (performance.now() - lastStats > 250) { updateStats(); lastStats = performance.now(); }
-  } catch (e) { document.getElementById('conn').style.display = 'block'; }
-  inflight = false;
+  } catch (e) { console.error(e); }
 }
-// poll at most ~60 Hz: on 120 Hz screens every poll costs the sim thread ~0.5-1 ms of Python under its lock
-let lastPoll = 0;
-function frame(now) {
-  if (quitting) return;
-  if (!(now - lastPoll < 15)) { lastPoll = now; poll(); }
-  draw(); requestAnimationFrame(frame);
+function frame() {
+  if (quitting) { if (es) es.close(); return; }
+  openStream();
+  if (S) draw();
+  requestAnimationFrame(frame);
 }
+
+// ------------------------------------------------------------------ online (run.py --online)
+function renderOnline() {
+  const box = document.getElementById('online'), links = document.getElementById('onlineLinks');
+  box.style.display = GUEST() || JOIN.length ? 'block' : 'none';
+  links.innerHTML = '';
+  if (GUEST()) {
+    links.innerHTML = '<b class="p2">You are P2 (blue)</b>, playing online. WASD or arrows drive, Shift = half power, Q / E weapon, Z / C flywheel, V = 2D / 3D, '
+      + 'Esc = start screen (arena and robots), Space = pause, Enter = new round. An RC controller works too: set it up below.';
+    return;
+  }
+  links.appendChild(Object.assign(document.createElement('div'), { innerHTML: '<b>Online:</b> send P2 one of these links' }));
+  for (const u of JOIN) {
+    const row = Object.assign(document.createElement('div'), { className: 'link' });
+    const b = Object.assign(document.createElement('button'), { textContent: 'Copy' });
+    b.onclick = e => { navigator.clipboard.writeText(u).then(() => toast('Link copied')); e.target.blur(); };
+    row.append(Object.assign(document.createElement('code'), { textContent: u, title: u }), b);
+    links.appendChild(row);
+  }
+}
+function renderOnlineStatus() {
+  if (GUEST() || !JOIN.length) return;
+  const el = document.getElementById('onlineSt'), human = HUMAN.has(S.opp);
+  const txt = !S.guest ? 'No guest connected.' : human ? '<span style="color:#7ee08a">Guest connected: they drive P2.</span>'
+    : '<span style="color:#ffd479">Guest connected, watching: set P2 driver to Human (or they press FIGHT) to let them drive.</span>';
+  if (el.innerHTML !== txt) el.innerHTML = txt;
+}
+
 // the packaged app quits a few seconds after its last tab closes (run.py); a hidden tab stops animating, so it sends a heartbeat
-const PAGE_ID = Math.random().toString(36).slice(2, 12);
 const heartbeat = () => { if (!quitting) fetch('/hb?id=' + PAGE_ID).catch(() => {}); };
 heartbeat(); setInterval(heartbeat, 15000);
 window.addEventListener('pagehide', () => navigator.sendBeacon('/bye?id=' + PAGE_ID));
 window.addEventListener('pageshow', e => { if (e.persisted) heartbeat(); });   // back/forward cache restore
-loadSpec().then(() => { renderPads(); requestAnimationFrame(frame); if (UI === 'game') openStart(); })
+loadSpec().then(() => { renderPads(); requestAnimationFrame(frame); if (UI === 'game' && !GUEST()) openStart(); })   // a guest may join mid-match: Esc opens its menu
   .catch(() => { document.getElementById('conn').style.display = 'block'; });
 </script>
 </body>

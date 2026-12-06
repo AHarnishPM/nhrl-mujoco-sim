@@ -105,6 +105,42 @@ Notes:
 - If the controller stops sending for 0.3 s, that robot stops, like a receiver failsafe. After 5 s
   the keyboard takes over again.
 
+## Online multiplayer
+
+One machine runs the sim (the host, P1). A friend joins from their own browser as P2.
+
+```bash
+python run.py --online
+```
+
+It prints one or more guest links (`http://<address>:8765/?join=<secret>`). The host page also shows
+them, with a Copy button. Send one to your opponent.
+
+- **Getting them connected:** the easy way is [Tailscale](https://tailscale.com) (free for personal use,
+  up to 6 users). Both of you install it and join the same tailnet (invite the friend, or share
+  this machine with them). The link then works from anywhere, peer to peer and encrypted, with no
+  router setup. A LAN address works only on the same network. macOS may ask whether Python can accept
+  incoming connections: allow it.
+- **What the guest can do:** drive P2 with WASD or arrows (Shift = half power), Q / E weapon, Z / C
+  flywheel, or with their own RC transmitter or gamepad (the Controllers section on their page shows P2
+  only). Esc opens the start screen: they can pick the arena and both robots and press FIGHT (P2's driver
+  becomes them). Space pauses and Enter starts a new round for both players.
+- **What stays with the host:** the drivers (P1's AI / human / script), every slider, stats, repair,
+  saving and loading settings. Set P2's driver to Human to let a connected guest drive. The host's page
+  says whether a guest is connected.
+- While a start screen is open, the match waits, and the other player sees who is picking. FIGHT on
+  either page runs the same 3-2-1 on both screens.
+- **Latency:** the guest's inputs reach the sim in about one round trip (20–40 ms in the same region,
+  70–90 ms across the US). The host's inputs have none.
+- **Safety:** anyone with the link can drive P2, so share it only with your opponent. A new secret is
+  made each run (`--join-token X` keeps a fixed one). Requests without it are refused. Requests that
+  come through a tunnel or proxy (cloudflared, ngrok, Tailscale Funnel) are never treated as the host.
+- If the guest's page goes quiet for 0.6 s, P2's keys count as released (failsafe). After 5 s the
+  guest counts as gone, and P2's keyboard is the host's again.
+- **Bandwidth:** the state is pushed 60 times a second (server-sent events, gzip). Measured in a
+  Benny vs Apollo match: 0.2 Mbps in 2D and 1.2 Mbps in 3D (robot poses each frame), plus a one-time
+  1–5 MB of meshes when the 3D view opens. That's per guest, on the host's upload.
+
 ## Robots and arenas
 
 Pick **Arena**, **Our robot** and **Opponent robot** in the **Arena & robots** section at the top of the panel. Picking a

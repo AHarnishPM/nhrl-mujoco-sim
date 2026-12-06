@@ -62,6 +62,8 @@ class Sim:
         self.t = 0.0
         self.stats = new_stats()
         self.keys: set[str] = set()
+        self.remote: dict = {}     # online guest page id -> (held keys, wall time): the guest drives P2 (run.py --online)
+        self._remote_keys = None   # this step's union of the guests' keys (None: no guest, P2's keys are the host's)
         self.pad: dict = {"h": None, "o": None}    # analog drive from a USB RC transmitter: (left, right, wall time)
         self.events: list[dict] = []
         self._built_sig = None
@@ -688,8 +690,27 @@ class Sim:
             return 0.0, 0.0                      # failsafe: stop, like a receiver losing signal
         return p[0], p[1]
 
+    REMOTE_STALE = 0.6   # s without a guest key update -> that guest's keys count as released (failsafe, like the pad)
+    REMOTE_GONE = 5.0    # s -> the guest has left: P2's keyboard goes back to the host
+
+    def set_remote_keys(self, pid: str, keys):
+        self.remote[pid] = ({str(k).lower() for k in keys}, time.monotonic())
+
+    def remote_keys(self) -> set | None:
+        """Keys held by online guests (union over their pages), or None when no guest is connected."""
+        now, out = time.monotonic(), None
+        for pid, (k, t) in list(self.remote.items()):
+            if now - t > self.REMOTE_GONE:
+                del self.remote[pid]
+                continue
+            out = out if out is not None else set()
+            if now - t <= self.REMOTE_STALE:
+                out |= k
+        return out
+
     def pvp(self) -> bool:
-        return self.P["mode"] == "manual" and self.P["opp"] == "keyboard"
+        """Both robots on this keyboard (WASD vs arrows). Not with an online guest: they drive P2 from their own keys."""
+        return self.P["mode"] == "manual" and self.P["opp"] == "keyboard" and self._remote_keys is None
 
     def _apply_ctrl(self):
         d, a = self.data, self.act
@@ -735,6 +756,7 @@ class Sim:
         """Advance the simulation by `secs` of sim time (in 1 ms record periods)."""
         m, d, P = self.model, self.data, self.P
         self.apply_live()
+        self._remote_keys = self.remote_keys() if self.remote else None
         for _ in range(max(1, int(round(secs / REC_DT)))):
             if self.next_ctrl < self.t - 0.5:
                 self.next_ctrl = self.t
@@ -750,8 +772,10 @@ class Sim:
                 if self.inverted["h"]:
                     l, r = self.invert_lr(l, r)
                 self.cmd = {"left": l, "right": r, "speed": (l + r) / 2, "turn": (r - l) / 2}
-            if P["opp"] == "keyboard":
-                self.opp_cmd = self.pad_command("o") or keyboard_command(self.keys, "arrows" if self.pvp() else "both",
+            if P["opp"] == "keyboard":       # an online guest's keys, else this keyboard's arrows (PVP) or all of it
+                rk = self._remote_keys
+                self.opp_cmd = self.pad_command("o") or keyboard_command(self.keys if rk is None else rk,
+                                                                          "arrows" if self.pvp() else "both",
                                                                           "shiftright" if self.pvp() else "shift")
             elif P["opp"] in AI_MODES:
                 if self.ram_o is None:
@@ -815,6 +839,7 @@ class Sim:
             "cal": {"speed": self.P["calSpeed"], "spin": self.P["calSpin"], "o": self.ocal},
             "dmg": self.damage.snapshot() if self.P["dmg"] else None,
             "roundEvents": self.round_events, "roundOver": self.round_over, "pvp": self.pvp(),
+            "guest": self.remote_keys() is not None,
             "pad": {k: v is not None and time.monotonic() - v[2] <= self.PAD_TIMEOUT for k, v in self.pad.items()},
             "modelVersion": self.model_version, "arenaFt": 2 * ARENA_HALF / M.FT,
             "floor": "/floor/" + M.ARENAS[self.P["arena"]]["texture"],

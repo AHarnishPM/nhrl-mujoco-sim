@@ -99,7 +99,7 @@ hueysim/
   control.py                Python port of the team's ram_ram (PID, Estimator, Ram: legacy/pn/intercept)
   opponents.py              scripted opponents + keyboard_command() (PVP-aware)
   server.py                 stdlib ThreadingHTTPServer: UI, /state, /param, /keys, /action, /config, /match, /robots,
-                            /scene, /mesh/<id>, /floor/<png>, /vendor/<js>
+                            /scene, /mesh/<id>, /floor/<png>, /vendor/<js>, /stream (SSE state push); host/guest roles (--online)
   bench.py                  headless scenario evaluation (points/min), sweeps
   tune.py                   gain search (Optuna TPE default / random), resume from log, --validate-only, --profile
   web/index.html            control panel (2D canvas + three.js 3D view); web/vendor = three.js 0.170 (MIT)
@@ -850,6 +850,21 @@ INSTALL.md, README.md, requirements*.txt
     the floor textures: 3 lb pink 1.95 ft, teal 1.5 ft; 12 lb both 3.9 ft), pushed out along the diagonal only if the
     robot at 45 degrees would touch a wall (`Sim._corner_offset`). Before this the fixed spawn was 120 px from each
     wall, outside the triangles. Bench / tune always use random spawns, so they're unaffected.
+- **Online multiplayer (Dec 6 2026, Aaron's ask; branch `online-multiplayer`):** `run.py --online` binds 0.0.0.0, makes a join
+  token (`--join-token` to fix it) and lists guest links (Tailscale name/IP via the `tailscale` CLI, then the LAN IP) in the
+  terminal and the host page (`/spec` "joinUrls"). Roles in `server.py` `_role()`: **host** = loopback with no proxy headers
+  (`PROXY_HEADERS`: a tunnel connects from localhost, so it must never be the host); **guest** = `?join=` or the `nhrl_join`
+  cookie set on the first page load; else 403. A guest may only: send keys (`Sim.set_remote_keys(page id, keys)`: union over
+  guest pages; released after `REMOTE_STALE` 0.6 s, guest gone after `REMOTE_GONE` 5 s), send its pad for slot o, set
+  `GUEST_PARAMS` (oWpn/oFly), run `GUEST_ACTIONS` (menu / play / hold / pause / reset / countdown) and `/match` with
+  `GUEST_MATCH` (arena + both robots; forces `opp` = keyboard). While a guest is connected, P2's keyboard input is theirs
+  (`Sim._remote_keys`), local PVP splitting is off (`pvp()` false, host drives P1 with the whole keyboard), and the host's
+  pad for slot o is ignored. Shared game flow: the 3-2-1 runs on the server (`action countdown` → `Runner._loop` unpauses at
+  `countdown_end`; snapshot `cd`), `action menu` pauses and records `menuBy` so the other page shows who is picking.
+  Pages get state from **`/stream`** (server-sent events, 60 Hz, gzip with a sync flush per frame; `geom` only when the
+  model version changes, `stats` every 0.25 s; the page merges frames into S) instead of fetching `/state` per frame
+  (`/state` still exists). The handler is HTTP/1.1 keep-alive with Nagle off, so a guest's key POST costs half a round
+  trip. Tested in two browser tabs (host on localhost, guest on the LAN IP), not yet across the internet or with Tailscale.
 - **Drivers are symmetric** (`Sim.driver(sl)`): `mode` (slot h) = AI_MODES | manual | SCRIPTS; `opp` (slot o) =
   keyboard | SCRIPTS | AI_MODES. A scripted h uses its own `OpponentBrain` with the robots swapped (`_sample_other`).
   An AI o gets its own `Ram` (`ram_o`, made on first use) seeing `camera_bots(sl="o")`, and reads params through a

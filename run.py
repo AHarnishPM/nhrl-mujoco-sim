@@ -6,6 +6,8 @@
   python run.py --viewer              # also open MuJoCo's native viewer for the starting model (macOS: `mjpython run.py --viewer`)
                                       # (the browser panel has its own 3D view that follows robot / arena changes)
   python run.py --config tuned.json   # start from saved settings
+  python run.py --online              # online multiplayer: a friend opens the printed guest link and drives P2
+                                      # (you keep the menu and every setting; see README "Online multiplayer")
   python run.py --app                 # behave like the packaged app (see packaging/README.md): loading page,
                                       # free port, Quit button, exits when the browser tab is closed
 """
@@ -16,7 +18,10 @@ import argparse
 import json
 import os
 import pathlib
+import secrets
+import shutil
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -39,6 +44,9 @@ def main():
     ap.add_argument("--no-browser", action="store_true", help="don't open a browser tab")
     ap.add_argument("--tuning", action="store_true",
                     help="open the tuning panel (our robot vs the opponent, as before) instead of the game's start screen")
+    ap.add_argument("--online", action="store_true",
+                    help="let a friend join over the network (LAN or Tailscale) with a secret link and drive P2")
+    ap.add_argument("--join-token", help="with --online: the secret in the guest link (default: a new random one per run)")
     ap.add_argument("--app", action="store_true",
                     help="packaged-app behaviour (automatic when frozen by PyInstaller)")
     a, _ = ap.parse_known_args()          # parse_known_args: macOS can hand a double-clicked app extra arguments
@@ -87,11 +95,22 @@ def main():
         stub.fail(f"{type(e).__name__}: {e}")     # show it on the loading page, give the page time to read it
         return 1
 
-    url = f"http://{a.host}:{a.port}"
+    url = f"http://{'127.0.0.1' if a.online else a.host}:{a.port}"
     if stub is not None:
         stub.close()
-    httpd = serve(runner, a.host, a.port)
+    bind = a.host
+    if a.online:
+        bind = "0.0.0.0" if a.host in ("127.0.0.1", "localhost") else a.host
+        runner.join_token = a.join_token or secrets.token_urlsafe(9)
+        runner.join_urls = [f"http://{h}:{a.port}/?join={runner.join_token}" for h in guest_hosts()]
+    httpd = serve(runner, bind, a.port)
     print(f"{'Tuning panel' if a.tuning else 'Game'}: {url}   ({'Quit button in the page' if app else 'Ctrl+C'} to quit)", flush=True)
+    if a.online:
+        print("Online: send your friend one of these links (they drive P2; you keep the menu and settings):", flush=True)
+        for u in runner.join_urls:
+            print("   ", u, flush=True)
+        print("  Tailscale (both of you in the same tailnet) works from anywhere; a LAN address only on the same network.\n"
+              "  Anyone with the link can drive P2, so share it only with your opponent.", flush=True)
     if not a.no_browser and not app:
         webbrowser.open(url)
 
@@ -110,6 +129,32 @@ def main():
         httpd.shutdown()
     print("Stopped.", flush=True)
     return 0
+
+
+# ---------------------------------------------------------------------------------------------------- online
+def guest_hosts() -> list[str]:
+    """Addresses a guest can reach this machine at: Tailscale's (MagicDNS name and 100.x IP) first, then the LAN IP."""
+    out = []
+    ts = shutil.which("tailscale") or next((p for p in ("/Applications/Tailscale.app/Contents/MacOS/Tailscale",)
+                                            if os.path.exists(p)), None)
+    if ts:
+        try:
+            st = json.loads(subprocess.run([ts, "status", "--json"], capture_output=True, text=True, timeout=3).stdout)
+            me = st.get("Self") or {}
+            name = (me.get("DNSName") or "").rstrip(".")
+            out += [name] if name else []
+            out += [ip for ip in me.get("TailscaleIPs") or [] if ":" not in ip]
+        except Exception:
+            pass
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:     # no packet is sent: this only picks the route
+            s.connect(("192.0.2.1", 9))
+            lan = s.getsockname()[0]
+        if lan not in out and not lan.startswith("127."):
+            out.append(lan)
+    except OSError:
+        pass
+    return out or [socket.gethostname()]
 
 
 # ---------------------------------------------------------------------------------------------------- packaged app

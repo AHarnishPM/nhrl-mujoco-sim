@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import hmac
+import ipaddress
 import json
 import pathlib
 import struct
 import threading
 import time
+import zlib
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs
 
 import numpy as np
 
@@ -19,6 +24,15 @@ from .sim import Sim, new_stats
 WEB = pathlib.Path(__file__).resolve().parent / "web"
 SUB_DT = 0.002
 
+
+STREAM_HZ = 60           # /stream: state frames per second
+STATS_EVERY = 0.25       # s between the stats table in the stream (it's ~3 KB and the page redraws it at 4 Hz)
+GUEST_PARAMS = {"oWpn", "oFly"}     # the only sliders an online guest may change: P2's weapon and flywheel power
+GUEST_ACTIONS = {"menu", "play", "hold", "pause", "reset", "countdown"}    # the game's flow; not stats / repair / quit
+GUEST_MATCH = ("arena", "hType", "oType")   # what a guest picks on the start screen (the drivers stay the host's)
+COUNTDOWN_S = 1.95       # the start screen's 3-2-1: three 0.65 s counts, then FIGHT
+PROXY_HEADERS = ("x-forwarded-for", "forwarded", "x-real-ip", "cf-connecting-ip", "true-client-ip")
+COOKIE = "nhrl_join"
 
 UI_MODES = ("game", "tuning")
 MATCH_KEYS = ("arena", "hType", "oType", "mode", "opp")     # what the game's start screen picks, in the order to apply
@@ -42,6 +56,11 @@ class Runner:
         self.pages = {}                   # open page id -> last heartbeat time; run.py quits the app when none are left
         self.no_pages_since = time.time()
         self.pages_seen = False
+        self.join_token = None            # run.py --online: the secret in the guest link (None: no guests allowed)
+        self.join_urls = []               # guest links to show the host
+        self.countdown_end = None         # wall time the 3-2-1 reaches FIGHT and the match starts (every page shows it)
+        self.countdown_go = False         # the countdown still has to unpause the sim
+        self.menu_by = None               # 'host' / 'guest': whose start screen is open (the other page says so)
         self.thread = threading.Thread(target=self._loop, daemon=True)
 
     def start(self):
@@ -53,6 +72,8 @@ class Runner:
             now = time.perf_counter()
             dt, last = min(now - last, 0.1), now
             with self.lock:
+                if self.countdown_go and time.time() >= self.countdown_end:
+                    self.countdown_go, self.paused = False, False
                 if not self.paused:
                     acc = min(acc + dt * self.sim.P["simSpeed"], 0.1)
                     n = int(acc / SUB_DT)
@@ -81,9 +102,11 @@ class Runner:
                 changed.update(prof)
             return key in RESET_KEYS, changed
 
-    def start_match(self, cfg: dict):
+    def start_match(self, cfg: dict, role: str = "host"):
         """Game start screen: set arena, robots and drivers (each as if picked on the panel, so robot specs, scoring
         and PN profiles load), then reset stats and damage and start the round paused for the countdown."""
+        if role == "guest":                   # a guest picks the arena and robots; it is P2's human driver
+            cfg = {k: cfg[k] for k in GUEST_MATCH if k in cfg} | {"opp": "keyboard"}
         for k in MATCH_KEYS:                  # unchanged picks keep any slider tweaks made since
             if k in cfg and cfg[k] != self.sim.P[k]:
                 self.set_param(k, cfg[k])
@@ -157,8 +180,14 @@ class Runner:
             self.sim.reset_round()
         return bad
 
-    def action(self, name):
+    def action(self, name, role="host"):
         with self.lock:
+            if name in ("menu", "play", "countdown", "hold", "pause"):
+                self.countdown_go = False         # any of these replaces a running 3-2-1
+                if name != "countdown":
+                    self.countdown_end = None
+            if name in ("play", "countdown"):
+                self.menu_by = None
             if name == "reset":
                 self.sim.reset_round()
             elif name == "resetStats":
@@ -173,6 +202,13 @@ class Runner:
                 self.paused = False
             elif name == "hold":
                 self.paused = True
+            elif name == "menu":              # a page opened the start screen: the match waits for it
+                self.paused = True
+                self.menu_by = role
+            elif name == "countdown":         # 3-2-1, then the sim starts by itself (so it doesn't matter whose page asked)
+                self.paused = True
+                self.countdown_end = time.time() + COUNTDOWN_S
+                self.countdown_go = True
             elif name == "recalibrate":
                 self.sim.calibrate()
             elif name == "quit" and self.app:
@@ -201,24 +237,61 @@ class Runner:
         with self.lock:
             s = self.sim.snapshot()
             s["paused"] = self.paused
+            cd = None if self.countdown_end is None else self.countdown_end - time.time()
+            s["cd"] = cd if cd is not None and cd > -0.7 else None     # s to FIGHT (negative: FIGHT is showing)
+            s["menuBy"] = self.menu_by
+            s["thr"] = {k: self.sim.P[k] for k in ("hWpn", "oWpn", "hFly", "oFly")}   # weapon throttles (a guest's page reads them here)
             if with_poses:
                 s["poses"] = self.poses()
             return s
 
 
+def is_loopback(addr: str) -> bool:
+    try:
+        return ipaddress.ip_address(addr.split("%")[0]).is_loopback
+    except ValueError:
+        return False
+
+
 def make_handler(runner: Runner):
     class H(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"         # keep-alive: a guest's key presses don't pay for a new TCP connection each
+        disable_nagle_algorithm = True        # small responses go out at once (no 40 ms Nagle / delayed-ACK stall)
+
         def log_message(self, *a):
             pass
 
-        def _send(self, code, body, ctype="application/json"):
+        # ---- who is asking
+        def _role(self, query: str):
+            """'host' (this machine, not through a proxy), 'guest' (has the join token), else None.
+            A tunnel (cloudflared, ngrok, Tailscale Funnel) connects from localhost but adds a forwarding header,
+            so those requests are never the host."""
+            if is_loopback(self.client_address[0]) and not any(self.headers.get(h) for h in PROXY_HEADERS):
+                return "host"
+            tok = runner.join_token
+            if not tok:
+                return None
+            given = parse_qs(query).get("join", [None])[0]
+            if given is None:
+                c = SimpleCookie(self.headers.get("Cookie", ""))
+                given = c[COOKIE].value if COOKIE in c else None
+            return "guest" if given and hmac.compare_digest(given, tok) else None
+
+        def _send(self, code, body, ctype="application/json", extra=()):
             data = body if isinstance(body, bytes) else json.dumps(body, default=float).encode()
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(data)))
+            for k, v in extra:
+                self.send_header(k, v)
             self.end_headers()
             self.wfile.write(data)
+
+        def _empty(self, code=204):
+            self.send_response(code)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
 
         def _json(self):
             n = int(self.headers.get("Content-Length", 0))
@@ -236,10 +309,53 @@ def make_handler(runner: Runner):
             self.end_headers()
             self.wfile.write(data)
 
+        def _stream(self, poses: bool):
+            """Server-sent events: the state pushed STREAM_HZ times a second, so the page never waits a round trip
+            per frame (over the internet, fetching /state per frame would cap it at 1 / ping). Static parts go out
+            only when they change: the 2D outlines per model version, the stats table every STATS_EVERY s.
+            gzip with a sync flush per frame when the browser accepts it (about 4x smaller)."""
+            gz = "gzip" in self.headers.get("Accept-Encoding", "")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Accel-Buffering", "no")
+            self.send_header("Connection", "close")
+            if gz:
+                self.send_header("Content-Encoding", "gzip")
+            self.end_headers()
+            self.close_connection = True
+            z = zlib.compressobj(1, zlib.DEFLATED, 31) if gz else None
+            period, nxt, version, last_stats = 1.0 / STREAM_HZ, time.perf_counter(), None, -1.0
+            try:
+                while not runner.stop:
+                    s = runner.snapshot(with_poses=poses)
+                    if s["modelVersion"] == version:
+                        del s["geom"]
+                    version = s["modelVersion"]
+                    now = time.perf_counter()
+                    if now - last_stats < STATS_EVERY:
+                        del s["stats"]
+                    else:
+                        last_stats = now
+                    msg = b"data: " + json.dumps(s, default=float, separators=(",", ":")).encode() + b"\n\n"
+                    self.wfile.write(z.compress(msg) + z.flush(zlib.Z_SYNC_FLUSH) if z else msg)
+                    nxt += period
+                    time.sleep(max(0.0, nxt - time.perf_counter()))
+                    if time.perf_counter() - nxt > 0.25:       # fell behind (slow link): don't burst to catch up
+                        nxt = time.perf_counter()
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, TimeoutError, OSError):
+                pass
+
         def do_GET(self):
             path, _, query = self.path.partition("?")
+            role = self._role(query)
+            if role is None:
+                return self._send(403, b"<h3>NHRL sim: ask the host for the join link.</h3>", "text/html; charset=utf-8")
             if path in ("/", "/index.html"):
-                return self._send(200, (WEB / "index.html").read_bytes(), "text/html; charset=utf-8")
+                extra = ()
+                if role == "guest" and "join=" in query:     # remember the token, so every later request carries it
+                    extra = (("Set-Cookie", f"{COOKIE}={runner.join_token}; Path=/; HttpOnly; SameSite=Strict"),)
+                return self._send(200, (WEB / "index.html").read_bytes(), "text/html; charset=utf-8", extra)
             if path.startswith("/vendor/"):
                 return self._file(WEB / "vendor", path[len("/vendor/"):], "text/javascript; charset=utf-8")
             if path.startswith("/floor/"):
@@ -249,63 +365,100 @@ def make_handler(runner: Runner):
             if path.startswith("/mesh/"):
                 return self._send(200, runner.mesh_bytes(int(path[len("/mesh/"):])), "application/octet-stream")
             if path == "/hb":                       # page heartbeat (on load, then every 15 s, hidden tabs too)
-                runner.page_alive(query.partition("id=")[2][:40] or "?")
-            if path in ("/favicon.ico", "/hb"):
-                self.send_response(204)
-                self.end_headers()
-                return
+                if role == "host":                  # guests' pages don't keep the packaged app open
+                    runner.page_alive(query.partition("id=")[2][:40] or "?")
+                return self._empty()
+            if path == "/favicon.ico":
+                return self._empty()
+            if path == "/stream":
+                return self._stream("poses=1" in query)
             if path == "/state":
                 return self._send(200, runner.snapshot(with_poses="poses=1" in query))
             if path == "/spec":
                 with runner.lock:
                     return self._send(200, {"spec": SPEC, "values": runner.sim.P, "resetKeys": sorted(RESET_KEYS), "ui": runner.ui,
-                                           "app": runner.app, "tiresJit": tires_jit.AVAILABLE})
+                                           "app": runner.app and role == "host", "tiresJit": tires_jit.AVAILABLE, "role": role,
+                                           "joinUrls": runner.join_urls if role == "host" else []})
             if path == "/robots":
                 return self._send(200, runner.robots())
-            if path == "/config":
+            if path == "/config" and role == "host":
                 with runner.lock:
                     return self._send(200, runner.sim.P)
             self._send(404, {"error": "not found"})
 
         def do_POST(self):
             path, _, query = self.path.partition("?")
-            if path == "/bye":                  # navigator.sendBeacon from a closing / reloading page
-                runner.page_closed(query.partition("id=")[2][:40] or "?")
-                self.send_response(204)
-                self.end_headers()
-                return
+            role = self._role(query)
             try:
-                body = self._json()
-                if self.path == "/param":
+                body = self._json()             # always read the body: the connection is kept alive for the next request
+            except Exception as e:
+                return self._send(400, {"ok": False, "error": str(e)})
+            if role is None:
+                return self._send(403, {"ok": False, "error": "not allowed"})
+            if path == "/bye":                  # navigator.sendBeacon from a closing / reloading page
+                if role == "host":
+                    runner.page_closed(query.partition("id=")[2][:40] or "?")
+                return self._empty()
+            try:
+                if role == "guest":
+                    return self._guest_post(path, body)
+                if path == "/param":
                     needs_reset, changed = runner.set_param(body["key"], body["value"])
                     return self._send(200, {"ok": True, "needsReset": needs_reset, "value": runner.sim.P[body["key"]], "changed": changed})
-                if self.path == "/keys":
+                if path == "/keys":
                     with runner.lock:
                         runner.sim.keys = {str(k).lower() for k in body.get("keys", [])}
                     return self._send(200, {"ok": True})
-                if self.path == "/pad":         # USB RC transmitter(s) via the browser Gamepad API
+                if path == "/pad":              # USB RC transmitter(s) via the browser Gamepad API
                     with runner.lock:
+                        guest_on = runner.sim.remote_keys() is not None
                         for slot in ("h", "o"):
                             c = body.get(slot)
-                            if not c:
+                            if not c or (slot == "o" and guest_on):     # an online guest has P2
                                 continue
-                            runner.sim.set_pad(slot, c.get("l", 0.0), c.get("r", 0.0))
-                            if c.get("w") is not None:
-                                runner.sim.P[slot + "Wpn"] = round(max(0.0, min(1.0, float(c["w"]))), 3)
-                            if c.get("f") is not None:
-                                runner.sim.P[slot + "Fly"] = round(max(0.0, min(1.0, float(c["f"]))), 3)
+                            self._pad(slot, c)
                     return self._send(200, {"ok": True})
-                if self.path == "/match":
+                if path == "/match":
                     return self._send(200, {"ok": True, "values": runner.start_match(body)})
-                if self.path == "/action":
+                if path == "/action":
                     runner.action(body.get("action"))
                     return self._send(200, {"ok": True})
-                if self.path == "/config":
+                if path == "/config":
                     bad = runner.load_config(body)
                     return self._send(200, {"ok": not bad, "errors": bad})
             except Exception as e:  # report bad input to the page instead of crashing
                 return self._send(400, {"ok": False, "error": str(e)})
             self._send(404, {"error": "not found"})
+
+        @staticmethod
+        def _pad(slot, c):
+            runner.sim.set_pad(slot, c.get("l", 0.0), c.get("r", 0.0))
+            if c.get("w") is not None:
+                runner.sim.P[slot + "Wpn"] = round(max(0.0, min(1.0, float(c["w"]))), 3)
+            if c.get("f") is not None:
+                runner.sim.P[slot + "Fly"] = round(max(0.0, min(1.0, float(c["f"]))), 3)
+
+        def _guest_post(self, path, body):
+            """An online guest drives P2 (keys, controller, weapon / flywheel power) and shares the game's flow: the start
+            screen (arena + robots; P2's driver becomes the guest), pause, rematch. The settings panel stays the host's."""
+            if path == "/keys":
+                with runner.lock:
+                    runner.sim.set_remote_keys(str(body.get("id", "?"))[:40], body.get("keys", [])[:32])
+                return self._send(200, {"ok": True})
+            if path == "/pad":
+                with runner.lock:
+                    if body.get("o"):
+                        self._pad("o", body["o"])
+                return self._send(200, {"ok": True})
+            if path == "/action" and body.get("action") in GUEST_ACTIONS:
+                runner.action(body["action"], "guest")
+                return self._send(200, {"ok": True})
+            if path == "/match":
+                return self._send(200, {"ok": True, "values": runner.start_match(body, "guest")})
+            if path == "/param" and body.get("key") in GUEST_PARAMS:
+                runner.set_param(body["key"], body["value"])
+                return self._send(200, {"ok": True, "needsReset": False, "value": runner.sim.P[body["key"]], "changed": {}})
+            return self._send(403, {"ok": False, "error": "the host controls the settings"})
 
     return H
 
