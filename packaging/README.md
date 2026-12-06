@@ -57,6 +57,11 @@ venv: anything else installed in it (matplotlib, Pillow, …) can end up in the 
   The log says `Tire model: compiled (numba …)`; if numba fails it says `Python` and the sim still runs, just slower.
 - **Log:** `~/Library/Logs/NHRL Sim/nhrl-sim.log` (macOS) or `%LOCALAPPDATA%\NHRL Sim\nhrl-sim.log` (Windows), when there
   is no terminal. MuJoCo's own `MUJOCO_LOG.TXT` goes in the same folder.
+- **Online play:** "Host online game" in the side panel (`POST /online`, run.py `OnlineHost`) opens a second listener on
+  all interfaces, on the next free port after the app's (only while hosting, so the firewall asks about incoming
+  connections only when someone plays online), and shows the guest links (Tailscale ones if Tailscale is running).
+  "Stop hosting" closes it. Guest pages don't count as open pages for quitting. The smoke test hosts, joins as a guest
+  (through 127.0.0.1 with a forwarding header, so no network is needed), reads the stream and stops hosting.
 - `python run.py --app` gives the same behaviour from source, for testing.
 - Not in the app: `--viewer` (MuJoCo's native window), bench/tune, and `models/meshes/huey_legacy`.
 

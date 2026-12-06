@@ -21,6 +21,7 @@ import shutil
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 import zipfile
 
@@ -46,6 +47,10 @@ There is no window or Dock icon: the browser tab IS the app. To quit, press Quit
 (the sim stops by itself a few seconds later). Double-clicking again while it runs reopens the page.
 The log is in ~/Library/Logs/NHRL Sim/nhrl-sim.log.
 Keyboard: WASD/arrows drive, Q/E weapon, Space pause, Enter fight/reset, V 2D/3D, Esc menu.
+
+Play online: press "Host online game" in the side panel and send your friend the link it shows (they open it in
+their browser and drive P2). On the same Wi-Fi the network link works; from anywhere, both install Tailscale (free,
+tailscale.com) and join the same tailnet. If macOS asks whether NHRL Sim may accept incoming connections, allow it.
 """,
     "win32": """NHRL Robot Combat Sim (Windows)
 ===============================
@@ -60,6 +65,10 @@ click "More info" > "Run anyway".
 To quit: press Quit in the page, close the console window, or just close the browser tab (the sim stops by itself a
 few seconds later). Keep the "_internal" folder next to the .exe.
 Keyboard: WASD/arrows drive, Q/E weapon, Space pause, Enter fight/reset, V 2D/3D, Esc menu.
+
+Play online: press "Host online game" in the side panel and send your friend the link it shows (they open it in
+their browser and drive P2). On the same Wi-Fi the network link works; from anywhere, both install Tailscale (free,
+tailscale.com) and join the same tailnet. If Windows Firewall asks about NHRL Sim, allow it on private networks.
 """,
 }
 
@@ -147,6 +156,7 @@ def smoke_test(target: pathlib.Path, port: int = 8799):
         with urllib.request.urlopen(base + "/scene", timeout=30) as r:
             assert len(json.load(r)["geoms"]) > 10
         print(f"  match ran: sim t = {s['t']:.2f} s", flush=True)
+        smoke_online(req, base)
         req("/action", {"action": "quit"}).close()
         p.wait(timeout=20)
         assert p.returncode == 0, f"exit code {p.returncode}"
@@ -154,6 +164,35 @@ def smoke_test(target: pathlib.Path, port: int = 8799):
     finally:
         if p.poll() is None:
             p.kill()
+
+
+def smoke_online(req, base: str):
+    """Online play: "Host online game" opens a guest listener; a guest (here: through 127.0.0.1 with a forwarding header,
+    which the server treats as remote, so no firewall or network is involved) joins with the token, gets the shared
+    state stream and drives P2; "Stop hosting" shuts it."""
+    from urllib.parse import parse_qs, urlparse
+    with req("/online", {"on": True}) as r:
+        j = json.load(r)
+    assert j["ok"] and j["joinUrls"], f"hosting didn't start: {j}"
+    u = urlparse(j["joinUrls"][-1])
+    token = parse_qs(u.query)["join"][0]
+    guest = f"http://127.0.0.1:{u.port}"
+    hdr = {"X-Forwarded-For": "203.0.113.7", "Content-Type": "application/json"}
+    with urllib.request.urlopen(urllib.request.Request(guest + "/spec?join=" + token, headers=hdr), timeout=10) as r:
+        assert json.load(r)["role"] == "guest"
+    try:
+        urllib.request.urlopen(urllib.request.Request(guest + "/spec?join=wrong", headers=hdr), timeout=10)
+        raise SystemExit("a wrong join token was let in")
+    except urllib.error.HTTPError as e:
+        assert e.code == 403
+    urllib.request.urlopen(urllib.request.Request(guest + "/keys?join=" + token, data=json.dumps(
+        {"id": "smoke", "keys": ["arrowup"]}).encode(), headers=hdr), timeout=10).close()
+    with urllib.request.urlopen(urllib.request.Request(guest + "/stream?join=" + token, headers=hdr), timeout=10) as r:
+        line = r.readline()
+    assert line.startswith(b"data: ") and json.loads(line[6:])["guest"] is True, line[:80]
+    with req("/online", {"on": False}) as r:
+        assert json.load(r)["joinUrls"] == []
+    print(f"  online: guest joined on port {u.port}, got the stream, hosting stopped", flush=True)
 
 
 def zip_it(target: pathlib.Path, ver: str) -> pathlib.Path:

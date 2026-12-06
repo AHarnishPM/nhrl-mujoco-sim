@@ -57,6 +57,8 @@ class Runner:
         self.pages_seen = False
         self.join_token = None            # run.py --online: the secret in the guest link (None: no guests allowed)
         self.join_urls = []               # guest links to show the host
+        self.online_note = ""             # which links work from where (Tailscale or not)
+        self.online_ctl = None            # run.py's OnlineHost: starts / stops hosting from the page's button
         self.countdown_end = None         # wall time the 3-2-1 reaches FIGHT and the match starts (every page shows it)
         self.countdown_go = False         # the countdown still has to unpause the sim
         self.menu_by = None               # 'host' / 'guest': who opened the start screen
@@ -342,7 +344,7 @@ def make_handler(runner: Runner):
             self.end_headers()
             self.wfile.write(data)
 
-        def _stream(self, poses: bool):
+        def _stream(self, poses: bool, role: str):
             """Server-sent events: the state pushed STREAM_HZ times a second, so the page never waits a round trip
             per frame (over the internet, fetching /state per frame would cap it at 1 / ping). Static parts go out
             only when they change: the 2D outlines per model version, the stats table every STATS_EVERY s.
@@ -360,7 +362,7 @@ def make_handler(runner: Runner):
             z = zlib.compressobj(1, zlib.DEFLATED, 31) if gz else None
             period, nxt, version, last_stats = 1.0 / STREAM_HZ, time.perf_counter(), None, -1.0
             try:
-                while not runner.stop:
+                while not runner.stop and (role == "host" or runner.join_token):    # a guest's stream ends with hosting
                     s = runner.snapshot(with_poses=poses)
                     if s["modelVersion"] == version:
                         del s["geom"]
@@ -404,14 +406,16 @@ def make_handler(runner: Runner):
             if path == "/favicon.ico":
                 return self._empty()
             if path == "/stream":
-                return self._stream("poses=1" in query)
+                return self._stream("poses=1" in query, role)
             if path == "/state":
                 return self._send(200, runner.snapshot(with_poses="poses=1" in query))
             if path == "/spec":
                 with runner.lock:
                     return self._send(200, {"spec": SPEC, "values": runner.sim.P, "resetKeys": sorted(RESET_KEYS), "ui": runner.ui,
                                            "app": runner.app and role == "host", "tiresJit": tires_jit.AVAILABLE, "role": role,
-                                           "joinUrls": runner.join_urls if role == "host" else []})
+                                           "joinUrls": runner.join_urls if role == "host" else [],
+                                           "onlineNote": runner.online_note if role == "host" else "",
+                                           "canHost": runner.online_ctl is not None and role == "host"})
             if path == "/robots":
                 return self._send(200, runner.robots())
             if path == "/config" and role == "host":
@@ -455,6 +459,10 @@ def make_handler(runner: Runner):
                     return self._send(200, {"ok": True, "values": runner.start_match(body)})
                 if path == "/lobby":
                     return self._send(200, {"ok": True, "sel": runner.set_lobby(body, "host")})
+                if path == "/online":           # the page's "Host online game" / "Stop hosting"
+                    if runner.online_ctl is None:
+                        return self._send(400, {"ok": False, "error": "online hosting isn't available here"})
+                    return self._send(200, {"ok": True, **runner.online_ctl.set(bool(body.get("on")))})
                 if path == "/action":
                     runner.action(body.get("action"))
                     return self._send(200, {"ok": True})

@@ -98,20 +98,12 @@ def main():
     url = f"http://{'127.0.0.1' if a.online else a.host}:{a.port}"
     if stub is not None:
         stub.close()
-    bind = a.host
-    if a.online:
-        bind = "0.0.0.0" if a.host in ("127.0.0.1", "localhost") else a.host
-        runner.join_token = a.join_token or secrets.token_urlsafe(9)
-        runner.join_urls = [f"http://{h}:{a.port}/?join={runner.join_token}" for h in guest_hosts()]
+    bind = ("0.0.0.0" if a.host in ("127.0.0.1", "localhost") else a.host) if a.online else a.host
     httpd = serve(runner, bind, a.port)
+    runner.online_ctl = OnlineHost(runner, a.port, bind not in ("127.0.0.1", "localhost"), a.join_token)
     print(f"{'Tuning panel' if a.tuning else 'Game'}: {url}   ({'Quit button in the page' if app else 'Ctrl+C'} to quit)", flush=True)
     if a.online:
-        print("Online: send your friend one of these links (they drive P2 and share the start screen; the settings "
-              "panel stays yours):", flush=True)
-        for u in runner.join_urls:
-            print("   ", u, flush=True)
-        print("  Tailscale (both of you in the same tailnet) works from anywhere; a LAN address only on the same network.\n"
-              "  Anyone with the link can drive P2, so share it only with your opponent.", flush=True)
+        runner.online_ctl.set(True)
     if not a.no_browser and not app:
         webbrowser.open(url)
 
@@ -133,24 +125,71 @@ def main():
 
 
 # ---------------------------------------------------------------------------------------------------- online
-def guest_hosts() -> list[str]:
-    """Addresses a guest can reach this machine at: Tailscale's (MagicDNS name and 100.x IP) first, then the LAN IP."""
-    out = []
-    ts = shutil.which("tailscale") or next((p for p in ("/Applications/Tailscale.app/Contents/MacOS/Tailscale",)
-                                            if os.path.exists(p)), None)
+class OnlineHost:
+    """Starts and stops hosting an online game (run.py --online at launch, or the page's "Host online game" button,
+    which is how the packaged app does it). Guests need the join token; the host's own page is always on localhost.
+    If the main server only listens on localhost, a second listener on all interfaces is opened for guests, on the
+    next free port: only while hosting, so the firewall isn't asked about incoming connections unless you play online."""
+
+    def __init__(self, runner, port: int, main_is_public: bool, token: str | None = None):
+        self.runner, self.port, self.main_is_public, self.fixed_token = runner, port, main_is_public, token
+        self.httpd = None
+
+    def set(self, on: bool) -> dict:
+        from hueysim.server import serve
+        r = self.runner
+        if on and r.join_token is None:
+            port = self.port
+            if not self.main_is_public:
+                port = free_port("0.0.0.0", self.port + 1)
+                self.httpd = serve(r, "0.0.0.0", port)
+            hosts, note = guest_hosts()
+            token = self.fixed_token or secrets.token_urlsafe(9)
+            r.join_urls = [f"http://{h}:{port}/?join={token}" for h in hosts]
+            r.online_note = note
+            r.join_token = token
+            print("Online: send your friend one of these links (they drive P2 and share the start screen; the settings "
+                  "panel stays yours):", flush=True)
+            for u in r.join_urls:
+                print("   ", u, flush=True)
+            print(f"  {note}\n  Anyone with the link can drive P2, so share it only with your opponent.", flush=True)
+        elif not on and r.join_token is not None:
+            r.join_token, r.join_urls, r.online_note = None, [], ""
+            with r.lock:
+                r.sim.remote.clear()
+            if self.httpd is not None:
+                self.httpd.shutdown()
+                self.httpd.server_close()
+                self.httpd = None
+            print("Online hosting stopped.", flush=True)
+        return {"joinUrls": r.join_urls, "note": r.online_note}
+
+
+TAILSCALE_PATHS = ("/Applications/Tailscale.app/Contents/MacOS/Tailscale", r"C:\Program Files\Tailscale\tailscale.exe")
+
+
+def guest_hosts() -> tuple[list[str], str]:
+    """Addresses a guest can reach this machine at: Tailscale's (MagicDNS name and 100.x IP) first, then the LAN IP;
+    and a note for the host about which of them work from where."""
+    out, note = [], ""
+    ts = shutil.which("tailscale") or next((p for p in TAILSCALE_PATHS if os.path.exists(p)), None)
     if ts:
         try:
-            st = json.loads(subprocess.run([ts, "status", "--json"], capture_output=True, text=True, timeout=3).stdout)
+            st = json.loads(subprocess.run([ts, "status", "--json"], capture_output=True, text=True, timeout=3,
+                                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout)
             if st.get("BackendState") != "Running":
-                print(f"Tailscale is installed but not connected ({st.get('BackendState')}): turn it on for links that work "
-                      "from anywhere, then restart the sim.", flush=True)
-                raise RuntimeError
-            me = st.get("Self") or {}
-            name = (me.get("DNSName") or "").rstrip(".")
-            out += [name] if name else []
-            out += [ip for ip in me.get("TailscaleIPs") or [] if ":" not in ip]
+                note = ("Tailscale is installed but not connected: only players on your network can join. Turn Tailscale on, "
+                        "then stop and start hosting again for links that work from anywhere.")
+            else:
+                me = st.get("Self") or {}
+                name = (me.get("DNSName") or "").rstrip(".")
+                out += [name] if name else []
+                out += [ip for ip in me.get("TailscaleIPs") or [] if ":" not in ip]
         except Exception:
             pass
+    if not note:
+        note = ("The Tailscale links work from anywhere for players in your tailnet; the last one only on your network."
+                if out else "Only players on your network can join. With Tailscale (free) they can join from anywhere.")
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:     # no packet is sent: this only picks the route
             s.connect(("192.0.2.1", 9))
@@ -159,7 +198,7 @@ def guest_hosts() -> list[str]:
             out.append(lan)
     except OSError:
         pass
-    return out or [socket.gethostname()]
+    return out or [socket.gethostname()], note
 
 
 # ---------------------------------------------------------------------------------------------------- packaged app

@@ -850,9 +850,13 @@ INSTALL.md, README.md, requirements*.txt
     the floor textures: 3 lb pink 1.95 ft, teal 1.5 ft; 12 lb both 3.9 ft), pushed out along the diagonal only if the
     robot at 45 degrees would touch a wall (`Sim._corner_offset`). Before this the fixed spawn was 120 px from each
     wall, outside the triangles. Bench / tune always use random spawns, so they're unaffected.
-- **Online multiplayer (Dec 6 2026, Aaron's ask; branch `online-multiplayer`):** `run.py --online` binds 0.0.0.0, makes a join
-  token (`--join-token` to fix it) and lists guest links (Tailscale name/IP via the `tailscale` CLI when it is Running, then the
-  LAN IP) in the terminal and the host page (`/spec` "joinUrls"). Roles in `server.py` `_role()`: **host** = loopback with no
+- **Online multiplayer (Dec 6 2026, Aaron's ask; merged to main, in the packaged app):** hosting starts from the page's "Host
+  online game" button (`POST /online {on}` → run.py `OnlineHost.set`: a second `serve()` on 0.0.0.0 at the next free port
+  after the main one, which stays on localhost; "Stop hosting" shuts it, clears the token and the guests' keys) or at launch
+  with `run.py --online` (main server on 0.0.0.0). A join token is made per hosting (`--join-token` to fix it); guest links
+  (Tailscale name/IP via the `tailscale` CLI when its BackendState is Running, else a note; then the LAN IP) show in the
+  terminal and the host page (`/spec` "joinUrls", "onlineNote", "canHost"). The app's smoke test (`build.py smoke_online`)
+  covers hosting, a guest join, the stream and stopping. Roles in `server.py` `_role()`: **host** = loopback with no
   proxy headers (`PROXY_HEADERS`: a tunnel connects from localhost, so it must never be the host); **guest** = `?join=` or the
   `nhrl_join` cookie set on the first page load; else 403. A guest may: send keys (`Sim.set_remote_keys(page id, keys)`: union
   over guest pages; released after `REMOTE_STALE` 0.6 s, guest gone after `REMOTE_GONE` 5 s), send its pad for slot o, set
@@ -871,7 +875,8 @@ INSTALL.md, README.md, requirements*.txt
     model version changes, `stats` every 0.25 s; the page merges frames into S) instead of fetching `/state` per frame
     (`/state` still exists). Measured 0.2 Mbps (2D) / 1.2 Mbps (3D) per page for Benny vs Apollo. The handler is HTTP/1.1
     keep-alive with Nagle off, so a guest's key POST costs half a round trip.
-  - Tested in two browser tabs (host on localhost, guest on the LAN IP), not yet across the internet or over Tailscale.
+  - Tested in two browser tabs (host on localhost, guest on the LAN IP), not yet across the internet or over Tailscale
+    (Tailscale was installed but stopped on Aaron's Mac).
 - **Drivers are symmetric** (`Sim.driver(sl)`): `mode` (slot h) = AI_MODES | manual | SCRIPTS; `opp` (slot o) =
   keyboard | SCRIPTS | AI_MODES. A scripted h uses its own `OpponentBrain` with the robots swapped (`_sample_other`).
   An AI o gets its own `Ram` (`ram_o`, made on first use) seeing `camera_bots(sl="o")`, and reads params through a

@@ -109,19 +109,25 @@ Notes:
 
 One machine runs the sim (the host, P1). A friend joins from their own browser as P2.
 
+Press **Host online game** at the top of the side panel (the packaged app has it too). Or start the
+sim already hosting:
+
 ```bash
 python run.py --online
 ```
 
-It prints one or more guest links (`http://<address>:8765/?join=<secret>`). The host page also shows
-them, with a Copy button. Send one to your opponent.
+The page shows one or more guest links (`http://<address>:<port>/?join=<secret>`) with Copy buttons,
+and the terminal prints them. Send one to your opponent. **Stop hosting** ends it: the guest is
+disconnected and the link stops working. With the button, guests use a second port (8766 by default);
+the sim's own page stays on localhost only. Your computer opens a port for others only while you're
+hosting.
 
 - **Getting them connected:** the easy way is [Tailscale](https://tailscale.com) (free for personal use,
   up to 6 users). Both of you install it and join the same tailnet (invite the friend, or share
   this machine with them). The link then works from anywhere, peer to peer and encrypted, with no
-  router setup. Tailscale must be connected when the sim starts (otherwise it only lists the LAN
-  address and says so). A LAN address works only on the same network. macOS may ask whether Python can accept
-  incoming connections: allow it.
+  router setup. Tailscale must be connected when you start hosting (otherwise the page lists only the
+  LAN address and says so). A LAN address works only on the same network. macOS may ask whether
+  Python / NHRL Sim can accept incoming connections, and Windows Firewall may ask about NHRL Sim: allow it.
 - **What the guest can do:** drive P2 with WASD or arrows (Shift = half power), Q / E weapon, Z / C
   flywheel, or with their own RC transmitter or gamepad (the Controllers section on their page shows P2
   only). Space pauses and Enter starts a new round for both players.

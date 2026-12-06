@@ -51,6 +51,7 @@
   body.game .tuning-only,body.tuning .game-only{display:none}
   body.guest .host-only,body:not(.guest) .guest-only{display:none}
   #online{display:none;background:#14202f;border:1px solid #2f4a6b;border-radius:5px;padding:6px 8px;margin:6px 0}
+  #online .note{color:#99a0ad;font-size:11px;margin:3px 0}
   #online .link{display:flex;gap:6px;align-items:center;margin:3px 0}
   #online code{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:#cfe3ff}
   #online button{margin:0;padding:1px 8px}
@@ -171,7 +172,7 @@ const cv = document.getElementById('c'), ctx = cv.getContext('2d');
 let S = null, spec = null, P = {}, resetKeys = new Set();
 let APP = false, quitting = false;   // APP: packaged app (run.py --app), which has a Quit button
 let UI = 'tuning';                 // 'game' (default: start screen, P1 / P2, health bars) or 'tuning' (python run.py --tuning)
-let ROLE = 'host', JOIN = [];      // 'guest': joined online with the host's link (run.py --online); drives P2, no settings panel
+let ROLE = 'host', JOIN = [], CAN_HOST = false, ONLINE_NOTE = '';      // 'guest': joined online with the host's link (run.py --online); drives P2, no settings panel
 const GUEST = () => ROLE === 'guest';
 const PAGE_ID = Math.random().toString(36).slice(2, 12);
 const trailH = [], trailO = [];
@@ -283,7 +284,7 @@ async function loadSpec() {
     for (const id of ['bQuit', 'stQuit']) document.getElementById(id).style.display = '';
     document.getElementById('conn').textContent = 'The sim has stopped. Open NHRL Sim again to restart it.';
   }
-  ROLE = r.role || 'host'; JOIN = r.joinUrls || [];
+  ROLE = r.role || 'host'; JOIN = r.joinUrls || []; CAN_HOST = !!r.canHost; ONLINE_NOTE = r.onlineNote || '';
   document.body.classList.toggle('guest', GUEST());
   if (GUEST()) document.getElementById('conn').textContent = "Lost connection to the host's sim (it reconnects by itself while the host is running).";
   renderOnline();
@@ -1161,10 +1162,29 @@ function frame() {
 }
 
 // ------------------------------------------------------------------ online (run.py --online)
+async function setOnline(on, btn) {
+  btn.disabled = true; btn.textContent = on ? 'Starting…' : 'Stopping…';
+  try {
+    const r = await post('/online', { on });
+    if (!r.ok) { toast(r.error || 'Could not change online hosting'); return; }
+    JOIN = r.joinUrls || []; ONLINE_NOTE = r.note || '';
+    if (on) toast('Hosting: send P2 a link. If your computer asks whether NHRL Sim / Python may accept incoming connections, allow it.');
+  } catch (e) { toast('Could not change online hosting: ' + e.message); }
+  finally { renderOnline(); }
+}
 function renderOnline() {
   const box = document.getElementById('online'), links = document.getElementById('onlineLinks');
-  box.style.display = GUEST() || JOIN.length ? 'block' : 'none';
+  box.style.display = GUEST() || JOIN.length || CAN_HOST ? 'block' : 'none';
   links.innerHTML = '';
+  if (!GUEST() && !JOIN.length) {           // not hosting yet
+    links.innerHTML = '<b>Play online:</b> a friend joins from their browser and drives P2. ';
+    const b = Object.assign(document.createElement('button'), { textContent: 'Host online game' });
+    b.style.marginTop = '4px';
+    b.onclick = e => { e.target.blur(); setOnline(true, b); };
+    links.appendChild(b);
+    document.getElementById('onlineSt').textContent = '';
+    return;
+  }
   if (GUEST()) {
     links.innerHTML = '<b class="p2">You are P2 (blue)</b>, playing online. WASD or arrows drive, Shift = half power, Q / E weapon, Z / C flywheel, V = 2D / 3D, '
       + 'Esc = start screen (arena and robots), Space = pause, Enter = new round. An RC controller works too: set it up below.';
@@ -1178,9 +1198,16 @@ function renderOnline() {
     row.append(Object.assign(document.createElement('code'), { textContent: u, title: u }), b);
     links.appendChild(row);
   }
+  if (ONLINE_NOTE) links.appendChild(Object.assign(document.createElement('div'), { className: 'note', textContent: ONLINE_NOTE }));
+  if (CAN_HOST) {
+    const b = Object.assign(document.createElement('button'), { textContent: 'Stop hosting' });
+    b.style.marginTop = '2px';
+    b.onclick = e => { e.target.blur(); setOnline(false, b); };
+    links.appendChild(b);
+  }
 }
 function renderOnlineStatus() {
-  if (GUEST() || !JOIN.length) return;
+  if (GUEST() || !JOIN.length) return;   // (JOIN empty: the "Host online game" button is showing)
   const el = document.getElementById('onlineSt'), human = HUMAN.has(S.opp);
   const txt = !S.guest ? 'No guest connected.' : human ? '<span style="color:#7ee08a">Guest connected: they drive P2.</span>'
     : '<span style="color:#ffd479">Guest connected, watching: set P2 driver to Human (or they press FIGHT) to let them drive.</span>';
