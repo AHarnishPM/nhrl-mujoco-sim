@@ -34,9 +34,13 @@ ROBOT_DIR = ROOT / "models" / "robots"
 TEX_DIR = ROOT / "models" / "textures"
 
 # NHRL cages (wiki: 3 lb cages are 8'x8'; 30 lb cages, also used here for 12 lb, are 16'x16').
+# corner_legs: wall-side length of the painted start triangles (m), ours = pink (top-left in the 2D view), theirs = teal,
+# measured from the floor textures (3 lb: the teal corner really is smaller). Fixed spawns go inside them.
 ARENAS = {
-    "3lb": {"name": "NHRL 3 lb cage (8' x 8')", "half": 4 * FT, "wall_h": 0.6, "texture": "nhrl_floor_3lb.png"},
-    "12lb": {"name": "NHRL 30 lb cage (16' x 16'), used for 12 lb", "half": 8 * FT, "wall_h": 1.2, "texture": "nhrl_floor_12lb.png"},
+    "3lb": {"name": "NHRL 3 lb cage (8' x 8')", "half": 4 * FT, "wall_h": 0.6, "texture": "nhrl_floor_3lb.png",
+            "corner_legs": {"h": 1.95 * FT, "o": 1.5 * FT}},
+    "12lb": {"name": "NHRL 30 lb cage (16' x 16'), used for 12 lb", "half": 8 * FT, "wall_h": 1.2, "texture": "nhrl_floor_12lb.png",
+             "corner_legs": {"h": 3.9 * FT, "o": 3.9 * FT}},
 }
 
 # per-slot physical parameters: slider key suffix -> (path in robot.json, default when missing)

@@ -19,13 +19,22 @@ WEB = pathlib.Path(__file__).resolve().parent / "web"
 SUB_DT = 0.002
 
 
-class Runner:
-    """Owns the Sim and advances it in real time on a background thread."""
+UI_MODES = ("game", "tuning")
+MATCH_KEYS = ("arena", "hType", "oType", "mode", "opp")     # what the game's start screen picks, in the order to apply
 
-    def __init__(self, sim: Sim):
+
+class Runner:
+    """Owns the Sim and advances it in real time on a background thread.
+
+    ui = "game" (the default: start screen, P1 / P2, health bars; the sim waits paused until a match starts) or
+    "tuning" (the original panel). The UI mode only changes the page: the Sim is the same."""
+
+    def __init__(self, sim: Sim, ui: str = "game"):
+        assert ui in UI_MODES, ui
         self.sim = sim
+        self.ui = ui
         self.lock = threading.RLock()
-        self.paused = False
+        self.paused = ui == "game"
         self.stop = False
         self.message = ""
         self.thread = threading.Thread(target=self._loop, daemon=True)
@@ -66,6 +75,29 @@ class Runner:
                 self.sim.P.update(prof)
                 changed.update(prof)
             return key in RESET_KEYS, changed
+
+    def start_match(self, cfg: dict):
+        """Game start screen: set arena, robots and drivers (each as if picked on the panel, so robot specs, scoring
+        and PN profiles load), then reset stats and damage and start the round paused for the countdown."""
+        for k in MATCH_KEYS:                  # unchanged picks keep any slider tweaks made since
+            if k in cfg and cfg[k] != self.sim.P[k]:
+                self.set_param(k, cfg[k])
+        with self.lock:
+            self.sim.stats = new_stats()
+            self.sim.damage.repair()
+            self.sim.reset_round()            # rebuilds the model and calibrates if a robot / arena changed
+            self.paused = True
+            return dict(self.sim.P)
+
+    def robots(self):
+        """Every robot in the registry, for the start screen: name, class, weight, weapon and top-down outline."""
+        out = {}
+        for rid, spec in M.ROBOTS.items():
+            w = spec.get("weapon", {})
+            out[rid] = {"name": spec["name"], "class": spec["class"], "mass_lb": spec.get("mass_lb"),
+                        "weapon": w.get("type", "none") if M.has_weapon(spec) else "none",
+                        "flywheel": M.has_flywheel(spec), "walker": M.is_walker(spec), "geom": Sim._draw_geom(spec)}
+        return out
 
     # ---- 3D view
     def scene(self):
@@ -132,6 +164,10 @@ class Runner:
                 self.sim.damage.repair()
             elif name == "pause":
                 self.paused = not self.paused
+            elif name == "play":
+                self.paused = False
+            elif name == "hold":
+                self.paused = True
             elif name == "recalibrate":
                 self.sim.calibrate()
 
@@ -194,7 +230,9 @@ def make_handler(runner: Runner):
                 return self._send(200, runner.snapshot(with_poses="poses=1" in query))
             if path == "/spec":
                 with runner.lock:
-                    return self._send(200, {"spec": SPEC, "values": runner.sim.P, "resetKeys": sorted(RESET_KEYS)})
+                    return self._send(200, {"spec": SPEC, "values": runner.sim.P, "resetKeys": sorted(RESET_KEYS), "ui": runner.ui})
+            if path == "/robots":
+                return self._send(200, runner.robots())
             if path == "/config":
                 with runner.lock:
                     return self._send(200, runner.sim.P)
@@ -222,6 +260,8 @@ def make_handler(runner: Runner):
                             if c.get("f") is not None:
                                 runner.sim.P[slot + "Fly"] = round(max(0.0, min(1.0, float(c["f"]))), 3)
                     return self._send(200, {"ok": True})
+                if self.path == "/match":
+                    return self._send(200, {"ok": True, "values": runner.start_match(body)})
                 if self.path == "/action":
                     runner.action(body.get("action"))
                     return self._send(200, {"ok": True})

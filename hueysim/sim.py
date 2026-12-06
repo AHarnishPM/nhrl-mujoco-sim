@@ -1,10 +1,16 @@
-"""The simulation: MuJoCo physics + camera model + our Bink's controller + opponent Bink + stats."""
+"""The simulation: MuJoCo physics + camera model + both robots' drivers + stats.
+
+Slot h (body "huey") is "ours" / P1, whose points the stats and the tuner count; slot o (body "opp") is the
+opponent / P2. Either slot can be driven by the team's AI (ram_ram port: current / PN / intercept), a human
+(keyboard or RC controller) or a scripted behaviour: param `mode` picks slot h's driver, `opp` slot o's.
+Training uses AI on h against scripted opponents on o; the other combinations add no work to that case."""
 
 from __future__ import annotations
 
 import math
 import random
 import time
+from collections import ChainMap
 
 import mujoco
 import numpy as np
@@ -15,10 +21,12 @@ from . import control as C
 from . import damage as DMG
 from .control import ARENA, DEG, Ram, wrap_pi
 from .opponents import OpponentBrain, keyboard_command
-from .params import RESET_KEYS, merged
+from .params import RESET_KEYS, merged, pn_profile
 
 REC_DT = 0.001                  # history / opponent-update period (s)
-MODES = ("legacy", "pn", "intercept", "manual")
+AI_MODES = ("legacy", "pn", "intercept")                                     # the team's controller (control.Ram)
+SCRIPTS = ("still", "turret", "advance", "juke", "jink", "evade", "circle")  # opponents.OpponentBrain behaviours
+MODES = AI_MODES + ("manual",) + SCRIPTS        # slot h drivers (param `mode`); slot o: `opp` = "keyboard" | SCRIPTS | AI_MODES
 # Camera frame: 700 px = arena width, whatever the arena. These are set per build by set_arena().
 PX_PER_M = ARENA / (2 * 4 * M.FT)
 ARENA_HALF = 4 * M.FT
@@ -135,6 +143,7 @@ class Sim:
         self._built_sig = self._reset_sig()
         self._live_sig = None
         self.calibration = None
+        self.ocal, self._ocal_sig = None, None          # opponent's calibration, only measured while an AI drives it
         self.apply_live()
         if self.P["autoCal"]:
             self.calibrate()
@@ -170,48 +179,55 @@ class Sim:
             self.cal_dirty = True            # recalibrated at the next round reset
         self._live_sig = sig
 
-    def calibrate(self):
-        """Measure our Bink's top speed and spin rate (turn = 1) with its weapon at the set power."""
+    def calibrate(self, sl: str = "h"):
+        """Measure a robot's top speed and spin rate (turn = 1) with its weapon at the set power.
+        Slot h (ours / P1) sets calSpeed / calSpin; slot o (when an AI drives the opponent) sets self.ocal."""
         m = self.model
         d = mujoco.MjData(m)
         m.opt.timestep = self.P["dtFar"] / 1000.0
-        w_ss = M.weapon_steady_omega(M.slot_phys(self.P, "h"), self.hspec, self.P["hWpn"])
+        spec = self.hspec if sl == "h" else self.ospec
+        bid, qadr, vadr, wdof = ((self.hid, self.h_qadr, self.h_vadr, self.h_wdof) if sl == "h"
+                                 else (self.oid, self.o_qadr, self.o_vadr, self.o_wdof))
+        park = self.o_qadr if sl == "h" else self.h_qadr          # the other robot waits in a corner
+        act = {k: self.act[f"{sl}_{k}"] for k in ("drive_l", "drive_r", "weapon", "flywheel")}
+        arm = self.is_arm[sl]
+        w_ss = M.weapon_steady_omega(M.slot_phys(self.P, sl), spec, self.P[f"{sl}Wpn"])
 
         def place(x, y):
             mujoco.mj_resetData(m, d)
-            d.qpos[self.h_qadr:self.h_qadr + 7] = [x, y, 0.001, 1, 0, 0, 0]
-            d.qpos[self.o_qadr:self.o_qadr + 7] = [ARENA_HALF - 0.4, ARENA_HALF - 0.4, 0.001, 1, 0, 0, 0]
+            d.qpos[qadr:qadr + 7] = [x, y, 0.001, 1, 0, 0, 0]
+            d.qpos[park:park + 7] = [ARENA_HALF - 0.4, ARENA_HALF - 0.4, 0.001, 1, 0, 0, 0]
             mujoco.mj_forward(m, d)
-            d.qvel[self.h_wdof] = w_ss
-            d.qvel[self.fdof["h"]] = M.flywheel_steady_omega(M.slot_phys(self.P, "h"), self.hspec, self.P["hFly"])
-            d.ctrl[self.act["h_weapon"]] = self.arm_u("h", d) if self.is_arm["h"] else M.weapon_u(self.hspec, self.P["hWpn"])
-            d.ctrl[self.act["h_flywheel"]] = M.weapon_u(self.hspec, self.P["hFly"], "flywheel") if M.has_flywheel(self.hspec) else 0.0
+            d.qvel[wdof] = w_ss
+            d.qvel[self.fdof[sl]] = M.flywheel_steady_omega(M.slot_phys(self.P, sl), spec, self.P[f"{sl}Fly"])
+            d.ctrl[act["weapon"]] = self.arm_u(sl, d) if arm else M.weapon_u(spec, self.P[f"{sl}Wpn"])
+            d.ctrl[act["flywheel"]] = M.weapon_u(spec, self.P[f"{sl}Fly"], "flywheel") if M.has_flywheel(spec) else 0.0
 
         def run(l, r, secs, skip):
-            d.ctrl[self.act["h_drive_l"]], d.ctrl[self.act["h_drive_r"]] = l, r
+            d.ctrl[act["drive_l"]], d.ctrl[act["drive_r"]] = l, r
             out = []
             n = max(1, int(round(0.004 / m.opt.timestep)))
             for _ in range(int(secs / 0.004)):
-                if self.is_arm["h"]:
-                    d.ctrl[self.act["h_weapon"]] = self.arm_u("h", d)
+                if arm:
+                    d.ctrl[act["weapon"]] = self.arm_u(sl, d)
                 T.step(m, d, self.tires, n)
                 if d.time >= skip:
-                    R = d.xmat[self.hid].reshape(3, 3)
-                    v = d.qvel[self.h_vadr:self.h_vadr + 3]
-                    out.append((float(v[0] * R[0, 0] + v[1] * R[1, 0]), float((R @ d.qvel[self.h_vadr + 3:self.h_vadr + 6])[2])))
+                    R = d.xmat[bid].reshape(3, 3)
+                    v = d.qvel[vadr:vadr + 3]
+                    out.append((float(v[0] * R[0, 0] + v[1] * R[1, 0]), float((R @ d.qvel[vadr + 3:vadr + 6])[2])))
             return out
 
         # straight run down the middle until near the far wall; top speed from a first-order fit
         place(-ARENA_HALF + 0.45, 0.0)
-        d.ctrl[self.act["h_drive_l"]] = d.ctrl[self.act["h_drive_r"]] = 1
+        d.ctrl[act["drive_l"]] = d.ctrl[act["drive_r"]] = 1
         n = max(1, int(round(0.004 / m.opt.timestep)))
         ts, vs = [], []
-        while d.qpos[self.h_qadr] < ARENA_HALF - 0.7 and d.time < 3.0:
-            if self.is_arm["h"]:
-                d.ctrl[self.act["h_weapon"]] = self.arm_u("h", d)
+        while d.qpos[qadr] < ARENA_HALF - 0.7 and d.time < 3.0:
+            if arm:
+                d.ctrl[act["weapon"]] = self.arm_u(sl, d)
             T.step(m, d, self.tires, n)
-            R = d.xmat[self.hid].reshape(3, 3)
-            v = d.qvel[self.h_vadr:self.h_vadr + 3]
+            R = d.xmat[bid].reshape(3, 3)
+            v = d.qvel[vadr:vadr + 3]
             ts.append(d.time); vs.append(float(v[0] * R[0, 0] + v[1] * R[1, 0]))
         ts, vs = np.array(ts), np.array(vs)
         best = (np.inf, vs.max())
@@ -221,17 +237,53 @@ class Sim:
             err = float(((vmax * g - vs) ** 2).sum())
             if err < best[0]:
                 best = (err, vmax)
-        ph = M.slot_phys(self.P, "h")
-        driven_r = (self.hspec["walker"]["ecc"] if M.is_walker(self.hspec)      # walker: peak foot speed = eccentricity x shaft speed
-                    else next(w["radius"] for w in self.hspec["wheels"] if w.get("driven")))
+        ph = M.slot_phys(self.P, sl)
+        driven_r = (spec["walker"]["ecc"] if M.is_walker(spec)      # walker: peak foot speed = eccentricity x shaft speed
+                    else next(w["radius"] for w in spec["wheels"] if w.get("driven")))
         v_noload = ph["BattV"] * ph["DriveKv"] / ph["DriveGear"] * 2 * math.pi / 60 * driven_r
         top = max(vs.max(), min(best[1], v_noload)) / M.FT
         place(0.0, -0.5)
         spin = run(-1, 1, 2.0, 0.8)
         rate = abs(sum(w for _, w in spin) / len(spin)) / DEG
-        self.calibration = {"speed_ft_s": top, "spin_deg_s": rate}
-        self.P["calSpeed"] = round(top, 2)
-        self.P["calSpin"] = round(max(rate, 60.0), 1)
+        if sl == "h":
+            self.calibration = {"speed_ft_s": top, "spin_deg_s": rate}
+            self.P["calSpeed"] = round(top, 2)
+            self.P["calSpin"] = round(max(rate, 60.0), 1)
+        else:
+            self.ocal = {"calSpeed": round(top, 2), "calSpin": round(max(rate, 60.0), 1)}
+
+    def _ensure_ocal(self):
+        """Calibrate the opponent (for its AI's intercept / PN scaling) when its inputs changed since the last time."""
+        P = self.P
+        sig = (self.model_version, P["oWpn"], P["oFly"]) + tuple(P[f"o{k}"] for k in M.SLOT_KEYS) + tuple(P[k] for k in self.CAL_KEYS)
+        if sig != self._ocal_sig or self.ocal is None:
+            self.calibrate("o")
+            self._ocal_sig = sig
+
+    CAL_KEYS = ("bodyMu", "tireSlip", "tireCreep", "cleatMuLong", "cleatMuLat", "cleatSlideLong", "cleatSlideLat",
+                "cleatBreakV", "cleatBreakSlip", "sliderMu", "dtFar")
+
+    # ------------------------------------------------------------------ drivers
+    def driver(self, sl: str) -> str:
+        """Who drives a slot: 'ai' (the team's controller), 'human' (keyboard / RC controller) or 'script'."""
+        v = self.P["mode"] if sl == "h" else self.P["opp"]
+        return "ai" if v in AI_MODES else "human" if v in ("manual", "keyboard") else "script"
+
+    def _make_ai_o(self):
+        """The team's controller driving the opponent: its own Ram, seeing the camera from its side. It reads the
+        live sliders, with its own driver mode, its own calibration and (if pnProfiles) its robot + arena PN profile."""
+        self._ensure_ocal()
+        own = {"mode": self.P["opp"], **self.ocal}
+        if self.P["pnProfiles"]:
+            own.update(pn_profile(self.P["oType"], self.P["arena"]))
+        self.view_o = ChainMap(own, self.P)
+        self.ram_o = Ram(self.camera_bots(exact=True, sl="o"), self.t, self.view_o, self.rng, self.contact_px)
+        self.ocmd = {"left": 0.0, "right": 0.0, "speed": 0.0, "turn": 0.0}
+
+    def _sample_other(self, t):
+        """History record seen from the opponent's side (OpponentBrain reads its target as hx / hy)."""
+        s = self.sample_at(t)
+        return {"hx": s["ox"], "hy": s["oy"]}
 
     # ------------------------------------------------------------------ state
     def _body_state(self, bid, vadr, wdof, cam_off):
@@ -255,7 +307,7 @@ class Sim:
     def _record(self):
         H, O = self.true_states()
         self.H, self.O = H, O
-        self.hist.append({"t": self.t, "hx": H["x"], "hy": H["y"], "hth": H["th"], "ox": O["x"], "oy": O["y"],
+        self.hist.append({"t": self.t, "hx": H["x"], "hy": H["y"], "hth": H["th"], "ox": O["x"], "oy": O["y"], "oth": O["th"],
                           "hvx": H["vx"], "hvy": H["vy"], "ovx": O["vx"], "ovy": O["vy"], "hw": H["wpn"], "ow": O["wpn"]})
         if len(self.hist) > 1500:
             del self.hist[:300]
@@ -283,8 +335,8 @@ class Sim:
             o = [rng.uniform(440, 610), rng.uniform(440, 610), rng.uniform(-math.pi, math.pi)]
             if rng.random() < 0.5:                  # sometimes the other diagonal
                 h[1], o[1] = o[1], h[1]
-        else:
-            h, o = [120, 120, -45 * DEG], [580, 580, 135 * DEG]
+        else:                                       # in the painted start corners, facing the centre
+            h, o = [*[self._corner_offset("h")] * 2, -45 * DEG], [*[ARENA - self._corner_offset("o")] * 2, 135 * DEG]
         d = self.data
         mujoco.mj_resetData(self.model, d)
         for adr, (px, py, th), off in ((self.h_qadr, h, self.h_cam), (self.o_qadr, o, self.o_cam)):
@@ -302,6 +354,11 @@ class Sim:
         self._record()
         self.ram = Ram(self.camera_bots(exact=True), self.t, self.P, self.rng, self.contact_px)
         self.brain = OpponentBrain(self.rng)
+        self.brain_h = OpponentBrain(self.rng)          # a scripted behaviour driving our robot (slot h)
+        self.ram_o = None                               # the team's AI driving the opponent (made on first use)
+        self.bots_o = None
+        if P["opp"] in AI_MODES:
+            self._make_ai_o()
         self.cmd = {"left": 0.0, "right": 0.0, "speed": 0.0, "turn": 0.0}
         self.opp_cmd = (0.0, 0.0)
         self.bots = None
@@ -323,22 +380,35 @@ class Sim:
         self.events = []
         self.near = False
 
+    def _corner_offset(self, sl) -> float:
+        """Fixed spawn: distance (camera px) from both walls of a robot's start corner. The footprint centre goes
+        on the painted triangle's incentre, or just far enough out along the diagonal to clear the walls when
+        the robot (at 45 degrees) is too big for that."""
+        leg = M.ARENAS[self.P["arena"]]["corner_legs"][sl]
+        hl, hw = (self.h_half_len, self.h_half_w) if sl == "h" else (self.o_half_len, self.o_half_w)
+        return max(leg / (2 + math.sqrt(2)), (hl + hw) / math.sqrt(2) + 0.02) * PX_PER_M
+
     # ------------------------------------------------------------------ camera
-    def camera_bots(self, exact=False):
+    def camera_bots(self, exact=False, sl="h"):
+        """What the overhead camera reports, as ram_ram sees it: "huey" = the robot this controller drives (slot sl,
+        with orientation and bbox), "enemy" = the other one."""
         P, rng = self.P, self.rng
         s = self.hist[-1] if exact else self.sample_at(self.t - P["latency"] / 1000.0)
         noise = (lambda sd: 0.0) if exact else (lambda sd: rng.gauss(0, sd) if sd > 0 else 0.0)
         drop = (lambda: False) if exact else (lambda: rng.random() < P["dropout"] / 100.0)
+        me, other = ("h", "o") if sl == "h" else ("o", "h")
+        half_len, half_w = (self.h_half_len, self.h_half_w) if sl == "h" else (self.o_half_len, self.o_half_w)
         huey = enemy = None
         if not drop():
-            cx, cy = round(s["hx"] + noise(P["posNoise"])), round(s["hy"] + noise(P["posNoise"]))
-            ori = round(((s["hth"] / DEG + noise(P["oriNoise"])) % 360 + 360) % 360, 1)
-            c, sn = abs(math.cos(s["hth"])), abs(math.sin(s["hth"]))
-            bx = (c * self.h_half_len + sn * self.h_half_w) * PX_PER_M
-            by = (sn * self.h_half_len + c * self.h_half_w) * PX_PER_M
+            th = s[me + "th"]
+            cx, cy = round(s[me + "x"] + noise(P["posNoise"])), round(s[me + "y"] + noise(P["posNoise"]))
+            ori = round(((th / DEG + noise(P["oriNoise"])) % 360 + 360) % 360, 1)
+            c, sn = abs(math.cos(th)), abs(math.sin(th))
+            bx = (c * half_len + sn * half_w) * PX_PER_M
+            by = (sn * half_len + c * half_w) * PX_PER_M
             huey = {"center": [cx, cy], "orientation": ori, "bbox": [[cx - bx, cy - by], [cx + bx, cy + by]]}
         if not drop():
-            enemy = {"center": [round(s["ox"] + noise(P["posNoise"])), round(s["oy"] + noise(P["posNoise"]))]}
+            enemy = {"center": [round(s[other + "x"] + noise(P["posNoise"])), round(s[other + "y"] + noise(P["posNoise"]))]}
         return {"huey": huey, "enemy": enemy}
 
     # ------------------------------------------------------------------ contacts & hits
@@ -561,6 +631,11 @@ class Sim:
             elif up > self.INV_OFF:
                 self.inverted[sl] = False
 
+    def _drives_inverted(self, sl) -> bool:
+        """Whether this slot's driver flips its L/R when upside down: AI (if invertDrive) and scripts; humans don't."""
+        k = self.driver(sl)
+        return k == "script" or (k == "ai" and bool(self.P["invertDrive"]))
+
     @staticmethod
     def invert_lr(left, right):
         """Inverted drive: upside down, a robot's throttle runs backwards while its turn sense is
@@ -570,11 +645,21 @@ class Sim:
     def _control_tick(self):
         self.bots = self.camera_bots()
         self._update_inverted()
-        if self.P["mode"] != "manual":
+        if self.P["mode"] in AI_MODES:
             self.cmd = self.ram.ram_ram(self.bots, self.P["recovery"], self.P["fps"], self.t)
             if self.P["invertDrive"] and self.inverted["h"]:
                 l, r = self.invert_lr(self.cmd["left"], self.cmd["right"])
                 self.cmd = dict(self.cmd, left=l, right=r)
+        if self.P["opp"] in AI_MODES:                   # the same controller on the opponent, from its side of the camera
+            if self.ram_o is None:
+                self._make_ai_o()
+            self.view_o.maps[0]["mode"] = self.P["opp"]
+            self.bots_o = self.camera_bots(sl="o")
+            c = self.ram_o.ram_ram(self.bots_o, self.P["recovery"], self.P["fps"], self.t)
+            if self.P["invertDrive"] and self.inverted["o"]:
+                l, r = self.invert_lr(c["left"], c["right"])
+                c = dict(c, left=l, right=r)
+            self.ocmd = c
 
     PAD_TIMEOUT = 0.3    # s of wall time without a controller update -> that robot stops
 
@@ -660,9 +745,18 @@ class Sim:
                 l, r = self.pad_command("h") or keyboard_command(self.keys, "wasd" if self.pvp() else "both",
                                                                   "shiftleft" if self.pvp() else "shift")
                 self.cmd = {"left": l, "right": r, "speed": (l + r) / 2, "turn": (r - l) / 2}
+            elif P["mode"] in SCRIPTS:      # a scripted behaviour drives our robot, aiming at the opponent
+                l, r = self.brain_h.command(P["mode"], self.t, self.O, self.H, self._sample_other, self.keys)
+                if self.inverted["h"]:
+                    l, r = self.invert_lr(l, r)
+                self.cmd = {"left": l, "right": r, "speed": (l + r) / 2, "turn": (r - l) / 2}
             if P["opp"] == "keyboard":
                 self.opp_cmd = self.pad_command("o") or keyboard_command(self.keys, "arrows" if self.pvp() else "both",
                                                                           "shiftright" if self.pvp() else "shift")
+            elif P["opp"] in AI_MODES:
+                if self.ram_o is None:
+                    self._make_ai_o()
+                self.opp_cmd = (self.ocmd["left"], self.ocmd["right"])
             else:
                 self.opp_cmd = self.brain.command(P["opp"], self.t, self.H, self.O, self.sample_at, self.keys)
                 if self.inverted["o"]:       # scripted opponents stand in for competent drivers: they drive inverted too
@@ -713,10 +807,12 @@ class Sim:
                                                                      "flyRpm": O["fly"] * rpm if M.has_flywheel(self.ospec) else None, "cancel": self.gyro_cancel("o", O),
                                                                      "arm": math.degrees(float(self.data.qpos[self.wqadr["o"]])) if self.is_arm["o"] else None},
             "bots": self.bots, "dbg": dict(r.dbg), "state": r.state, "cmd": self.cmd, "mode": self.P["mode"],
-            "inv": {"h": self.inverted["h"] and self.P["mode"] != "manual" and bool(self.P["invertDrive"]),
-                    "o": self.inverted["o"] and self.P["opp"] != "keyboard"},
+            "opp": self.P["opp"], "oppCmd": {"left": self.opp_cmd[0], "right": self.opp_cmd[1]},
+            "ai": {"h": self.P["mode"] in AI_MODES, "o": self.ram_o is not None and self.P["opp"] in AI_MODES},
+            "dbgO": dict(self.ram_o.dbg) if self.ram_o is not None else {}, "stateO": self.ram_o.state if self.ram_o is not None else "",
+            "inv": {sl: self.inverted[sl] and self._drives_inverted(sl) for sl in ("h", "o")},
             "events": self.events, "stats": self.stats,
-            "cal": {"speed": self.P["calSpeed"], "spin": self.P["calSpin"]},
+            "cal": {"speed": self.P["calSpeed"], "spin": self.P["calSpin"], "o": self.ocal},
             "dmg": self.damage.snapshot() if self.P["dmg"] else None,
             "roundEvents": self.round_events, "roundOver": self.round_over, "pvp": self.pvp(),
             "pad": {k: v is not None and time.monotonic() - v[2] <= self.PAD_TIMEOUT for k, v in self.pad.items()},

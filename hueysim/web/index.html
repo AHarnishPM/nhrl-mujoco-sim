@@ -8,8 +8,46 @@
   html,body{margin:0;height:100%;background:#14161b;color:#dde1ea;font:12px/1.35 system-ui,-apple-system,Segoe UI,sans-serif}
   body{display:flex;overflow:hidden}
   #left{flex:1;display:flex;align-items:center;justify-content:center;min-width:0;position:relative}
-  #c,#c3{width:min(92vh,calc(100vw - 440px));height:min(92vh,calc(100vw - 440px));background:#22252d;border-radius:6px;box-shadow:0 0 0 1px #333}
+  #frame{position:relative;width:min(92vh,calc(100vw - 440px));height:min(92vh,calc(100vw - 440px))}
+  #c,#c3{width:100%;height:100%;background:#22252d;border-radius:6px;box-shadow:0 0 0 1px #333;display:block}
   #c3{display:none}
+  /* game overlays (only in the game UI) */
+  .p1{color:#ff7b7b}.p2{color:#79b8ff}
+  /* top centre, meeting in the middle: clear of both painted start corners (each ~24% of a wall) */
+  #hpbars{position:absolute;top:8px;left:50%;transform:translateX(-50%);width:min(440px,72%);display:none;justify-content:space-between;gap:8px;pointer-events:none;z-index:3}
+  .hp{transition:opacity .2s;width:calc(50% - 4px);box-sizing:border-box;background:#0d0f13d9;border:1px solid #ffffff22;border-radius:5px;padding:4px 7px 5px;font:11px/1.3 system-ui,sans-serif}
+  .hp .nm{display:flex;justify-content:space-between;gap:6px;white-space:nowrap;overflow:hidden}
+  .hp .nm b{overflow:hidden;text-overflow:ellipsis}
+  .hp .drv{color:#99a0ad;font-size:10px}
+  .hp .track{height:9px;margin:3px 0 2px;background:#262a33;border-radius:3px;overflow:hidden}
+  .hp .fill{height:100%;width:100%;border-radius:3px;transition:width .15s,background-color .3s}
+  .hp .num{display:flex;justify-content:space-between;font-variant-numeric:tabular-nums;color:#cfd4dd;font-size:10px}
+  .hp .num .lost{color:#ff9b6b}
+  .hp.right{text-align:right}.hp.right .nm{flex-direction:row-reverse}.hp.right .track{transform:scaleX(-1)}.hp.right .num{flex-direction:row-reverse}
+  #banner{position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;pointer-events:none;z-index:4;text-align:center}
+  #banner .big{font:900 64px/1 system-ui,sans-serif;letter-spacing:.04em;text-shadow:0 3px 14px #000,0 0 2px #000}
+  #banner .sub{margin-top:10px;font-size:14px;color:#dde1ea;text-shadow:0 1px 6px #000}
+  #start{position:absolute;inset:0;display:none;background:#0b0d11e6;border-radius:6px;z-index:5;overflow:auto}
+  #start .card{width:min(640px,94%);padding:14px 16px 12px;margin:auto;box-sizing:border-box}
+  #start h2.title{font:800 26px/1.1 system-ui,sans-serif;color:#fff;border:none;text-transform:none;letter-spacing:.02em;margin:0 0 2px;text-align:center}
+  #start .tag2{color:#99a0ad;text-align:center;margin-bottom:10px}
+  #start .arenas{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-bottom:10px}
+  #start .arenas button{padding:7px 14px;margin:0;font-size:13px}
+  #start .arenas button.on,#start .pick.on{background:#3b5a86;border-color:#5b86c4;color:#fff}
+  #start .sides{display:grid;grid-template-columns:1fr 34px 1fr;align-items:stretch}
+  #start .vs{align-self:center;text-align:center;font:900 18px system-ui;color:#6c7686}
+  #start .side{background:#171a20;border:1px solid #2c2f36;border-radius:6px;padding:10px}
+  #start .side.p1s{border-top:3px solid #ff6b6b}#start .side.p2s{border-top:3px solid #4d9bff}
+  #start .side h3{margin:0 0 6px;font-size:15px}
+  #start .side canvas{display:block;width:min(100%,24vh);height:auto;aspect-ratio:1;background:#22252d;border-radius:4px;margin:0 auto 4px}
+  #start .side label{display:block;color:#99a0ad;font-size:11px;margin:6px 0 2px}
+  #start .side select{width:100%}
+  #start .info,#start .keyhint{color:#99a0ad;font-size:11px;margin-top:4px;min-height:14px}
+  #start .go{display:flex;flex-direction:column;align-items:center;margin-top:10px}
+  #start .go button{font:800 18px system-ui;padding:9px 38px;background:#a8322f;border-color:#d4534f;color:#fff;letter-spacing:.06em;margin:0}
+  #start .go button:hover{background:#c13c38}
+  #start .go .help{margin-top:6px}
+  body.game .tuning-only,body.tuning .game-only{display:none}
   #viewbar{position:absolute;top:8px;right:12px;z-index:2}
   #viewbar button.on{background:#3b5a86;border-color:#5b86c4}
   #side{width:410px;overflow-y:auto;padding:10px 14px 30px;background:#1a1d23;border-left:1px solid #2c2f36;box-sizing:border-box}
@@ -53,12 +91,32 @@
 </head>
 <body>
 <div id="left"><div id="viewbar"><button id="v2d" class="on">2D top-down</button><button id="v3d">3D view</button></div>
-<canvas id="c" width="700" height="700"></canvas><div id="c3"></div><div id="toast"></div><div id="conn">Lost connection to the sim server: is <code>python run.py</code> still running?</div></div>
+<div id="frame"><canvas id="c" width="700" height="700"></canvas><div id="c3"></div>
+  <div id="hpbars"><div class="hp" id="hpH"></div><div class="hp right" id="hpO"></div></div>
+  <div id="banner"><div class="big"></div><div class="sub"></div></div>
+  <div id="start"><div class="card">
+    <h2 class="title">NHRL Robot Combat Sim</h2>
+    <div class="tag2">CRC robots with real drive, belts, tires and weapon gyro. Pick an arena, two robots and who drives them.</div>
+    <div class="arenas" id="stArenas"></div>
+    <div class="sides">
+      <div class="side p1s"><h3 class="p1">P1</h3><canvas id="stPrevH" width="220" height="220"></canvas>
+        <label>Robot</label><select id="stH"></select><div class="info" id="stInfoH"></div>
+        <label>Driver</label><select id="stDrvH"></select><div class="keyhint" id="stKeysH"></div></div>
+      <div class="vs">VS</div>
+      <div class="side p2s"><h3 class="p2">P2</h3><canvas id="stPrevO" width="220" height="220"></canvas>
+        <label>Robot</label><select id="stO"></select><div class="info" id="stInfoO"></div>
+        <label>Driver</label><select id="stDrvO"></select><div class="keyhint" id="stKeysO"></div></div>
+    </div>
+    <div class="go"><button id="stGo">FIGHT!</button>
+      <div class="help">Enter = fight · Esc = this menu during a match · every slider on the right still works</div></div>
+  </div></div>
+</div>
+<div id="toast"></div><div id="conn">Lost connection to the sim server: is <code>python run.py</code> still running?</div></div>
 <div id="side">
   <h1>NHRL MuJoCo sim</h1>
 
   <div>
-    <button id="bReset">Reset round</button><button id="bStats">Reset stats</button><button id="bPause">Pause</button><button id="bRepair" title="Restore both robots' hit points and wheels">Repair</button>
+    <button id="bMenu" style="display:none" title="Pick arena, robots and drivers (Esc)">Menu</button><button id="bReset">Reset round</button><button id="bStats">Reset stats</button><button id="bPause">Pause</button><button id="bRepair" title="Restore both robots' hit points and wheels">Repair</button>
     <button id="bSave">Save settings</button><button id="bLoad">Load settings</button><button id="bCal">Recalibrate</button>
     <input type="file" id="fileIn" accept=".json" style="display:none">
   </div>
@@ -73,7 +131,17 @@
   sending, that robot stops (like a receiver failsafe).</div>
   <div id="pads"></div></div></details>
   <details class="sec" id="secHelp"><summary>Keys &amp; help</summary><div class="body">
-  <div class="help">Any two robots from <code>models/robots/</code> in an NHRL cage, with drive motors, belts, tires and spinning weapons with real gyro.
+  <div class="help game-only">Pick the arena, both robots and their drivers on the start screen (<b>Menu</b> or Esc reopens it).
+  <span class="p1">P1</span> is grey with a red weapon and starts in the pink corner; <span class="p2">P2</span> is blue (teal corner).
+  Health bars show each robot's hit points in kJ of absorbed hit energy; at zero it's knocked out.<br>
+  <b>Drivers:</b> <i>Human</i> = keyboard or an RC transmitter (Controllers section); <i>AI</i> = the team's camera-based controller
+  (ram_ram port, PN or intercept; it sees through the modelled camera with latency and noise); <i>Script</i> = simple scripted behaviours.<br>
+  <b>One human:</b> arrows or WASD, Shift = half power, Q / E = weapon, Z / C = anti-gyro flywheel.<br>
+  <b>Two humans:</b> P1 = WASD, Left Shift, Q / E weapon, Z / C flywheel; P2 = arrows, Right Shift, , / . weapon, [ / ] flywheel.<br>
+  <b>Arm / lifter robots</b> (Mommy Issues, Nardo): the weapon keys move the servo.<br>
+  Space = pause · Enter = reset round (rematch after a KO) · V = 2D / 3D · Esc = menu.
+  The side panel's points and stats are counted from P1's side. The tuning panel is <code>python run.py --tuning</code>.</div>
+  <div class="help tuning-only">Any two robots from <code>models/robots/</code> in an NHRL cage, with drive motors, belts, tires and spinning weapons with real gyro.
   Our robot is <b>grey</b> (red weapon, starts in the pink corner); the opponent is <b style="color:#6fb3ff">blue</b> (teal corner).<br>
   <b>Opponent driver = You:</b> arrows / WASD, Shift = half power, Q / E = lower / raise its weapon, Z / C = its anti-gyro flywheel.<br>
   <b>PVP</b> (Our logic = Manual and Opponent driver = You): our robot = WASD, Left Shift, Q / E weapon;
@@ -89,14 +157,44 @@ const DEG = Math.PI / 180, ARENA = 700;
 let PXFT = ARENA / 8;
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
 let S = null, spec = null, P = {}, resetKeys = new Set();
+let UI = 'tuning';                 // 'game' (default: start screen, P1 / P2, health bars) or 'tuning' (python run.py --tuning)
 const trailH = [], trailO = [];
-const MODES = { legacy: 'Current', pn: 'PN', intercept: 'Intercept', manual: 'Manual' };
+const MODES = { legacy: 'Current', pn: 'PN', intercept: 'Intercept', manual: 'Manual', still: 'Still', turret: 'Turret',
+                advance: 'Advance', juke: 'Juke', jink: 'Jink', evade: 'Evade', circle: 'Circle' };
+const AI_MODES = new Set(['legacy', 'pn', 'intercept']), HUMAN = new Set(['manual', 'keyboard']);
+const DRIVER_NAMES = { ...MODES, legacy: 'AI: current', pn: 'AI: PN', intercept: 'AI: intercept', manual: 'Human', keyboard: 'Human' };
+const slotName = sl => UI === 'game' ? (sl === 'h' ? 'P1' : 'P2') : (sl === 'h' ? 'Our robot' : 'Opponent');
+const shortName = n => (n || '').replace(/\s*\(.*\)\s*$/, '');
 const inputs = {};
 
 const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json());
 function toast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => t.style.display = 'none', 2500); }
 
 // ------------------------------------------------------------------ controls
+// Game UI: the same sliders, named for P1 / P2 instead of ours / the opponent.
+const GAME_LABELS = {
+  hType: 'P1 robot', oType: 'P2 robot', mode: 'P1 driver', opp: 'P2 driver',
+  hWpn: 'P1: weapon power (Q / E); arm robots: servo position (0 = forward round under, 1 = back); Nardo lifter: 0 = stowed, 1 = raised',
+  oWpn: 'P2: weapon power (Q / E, or , / . when both are human); arm robots: servo position',
+  hFly: 'P1: anti-gyro flywheel power (Z / C; flywheel robots only)', oFly: 'P2: anti-gyro flywheel power (Z / C, or [ / ] when both are human)',
+  pnProfiles: "Load P1's PN profile for its robot + arena when either changes (an AI-driven P2 uses its own robot's profile)",
+  invertDrive: 'Inverted drive (AI drivers): when upside down (IMU + image check), swap and negate L/R',
+  autoCal: "Auto-calibrate P1's top speed & spin rate from physics (an AI-driven P2 always calibrates its own)",
+  calSpeed: 'P1 calibrated top speed (ft/s)', calSpin: 'P1 calibrated spin rate at turn=1 (deg/s)',
+  sWB: 'P1 weapon → P2 body', sWC: 'P1 weapon → P2 weapon or wedge (clash)', sEB: 'P1 wedge → P2 body',
+  sTB: 'P2 weapon → P1 body', sTE: 'P2 weapon → P1 wedge', sWW: 'P1 weapon → wall (per hit, never ends a round)',
+  sBW: 'P1 body / wedge / tires → wall (per touch, never ends a round)', sKO: 'P1 knocks P2 out (damage)', sKOd: 'P1 gets knocked out (damage)',
+};
+const GAME_OPTS = { manual: 'Human: keyboard / RC controller', keyboard: 'Human: keyboard / RC controller' };
+function gameSec(t) {
+  if (t.startsWith('Our robot physics')) return t.replace('Our robot physics', 'P1 physics');
+  if (t.startsWith('Opponent physics')) return t.replace('Opponent physics', 'P2 physics');
+  if (t.startsWith('Scoring')) return t.replace('(points per contact', "(P1's points per contact");
+  if (t.startsWith('PN tuning')) return "PN tuning (P1's AI; an AI-driven P2 uses its robot's PN profile if there is one, else these)";
+  if (t.startsWith('Logic options')) return 'Logic options & PID gains (AI drivers: current / intercept)';
+  return t;
+}
+const label = u => UI === 'game' && GAME_LABELS[u.key] ? GAME_LABELS[u.key] : u.label;
 function decimals(step) { return (String(step).split('.')[1] || '').length; }
 function buildControls() {
   const root = document.getElementById('controls'), side = root.parentNode, help = document.getElementById('secHelp');
@@ -107,17 +205,18 @@ function buildControls() {
   const secs = [];
   for (const u of spec) {
     if (u.sec) {                 // every section is a collapsible dropdown; only the first starts open
-      const d = document.createElement('details'); d.className = 'sec'; d.open = wasOpen ? wasOpen.has(u.sec) : first; first = false;
-      const sm = document.createElement('summary'); sm.textContent = u.sec;
+      const title = UI === 'game' ? gameSec(u.sec) : u.sec;
+      const d = document.createElement('details'); d.className = 'sec'; d.open = wasOpen ? wasOpen.has(title) : first; first = false;
+      const sm = document.createElement('summary'); sm.textContent = title;
       const body = document.createElement('div'); body.className = 'body';
       d.append(sm, body); root.appendChild(d); ctl = body; secs.push([u.sec, d]); continue;
     }
     const tag = resetKeys.has(u.key) ? '<span class="tag">↻ on reset</span>' : '';
     if (u.type === 'select') {
       const row = document.createElement('div'); row.className = 'row sel';
-      const lab = document.createElement('span'); lab.textContent = u.label;
+      const lab = document.createElement('span'); lab.textContent = label(u);
       const s = document.createElement('select');
-      for (const [v, t] of u.options) { const o = document.createElement('option'); o.value = v; o.textContent = t; s.appendChild(o); }
+      for (const [v, t] of u.options) { const o = document.createElement('option'); o.value = v; o.textContent = UI === 'game' && GAME_OPTS[v] ? GAME_OPTS[v] : t; s.appendChild(o); }
       s.value = P[u.key]; s.onchange = () => { setParam(u.key, s.value); s.blur(); };
       row.append(lab, s); ctl.appendChild(row); inputs[u.key] = { set: v => s.value = v }; continue;
     }
@@ -125,11 +224,11 @@ function buildControls() {
       const lab = document.createElement('label'); lab.className = 'chk';
       const c = document.createElement('input'); c.type = 'checkbox'; c.checked = !!P[u.key];
       c.onchange = () => { setParam(u.key, c.checked); c.blur(); };
-      lab.append(c, document.createTextNode(u.label)); lab.insertAdjacentHTML('beforeend', tag); ctl.appendChild(lab);
+      lab.append(c, document.createTextNode(label(u))); lab.insertAdjacentHTML('beforeend', tag); ctl.appendChild(lab);
       inputs[u.key] = { set: v => c.checked = !!v }; continue;
     }
     const row = document.createElement('div'); row.className = 'row';
-    const lab = document.createElement('span'); lab.innerHTML = u.label + tag;
+    const lab = document.createElement('span'); lab.innerHTML = label(u) + tag;
     const r = document.createElement('input'); r.type = 'range'; r.min = u.min; r.max = u.max; r.step = u.step; r.value = P[u.key];
     const val = document.createElement('span'); val.className = 'val';
     const dec = decimals(u.step), show = v => val.textContent = Number(v).toFixed(dec);
@@ -158,11 +257,17 @@ function setParam(key, value) {
 }
 async function loadSpec() {
   const r = await fetch('/spec').then(r => r.json());
-  spec = r.spec; P = r.values; resetKeys = new Set(r.resetKeys); buildControls();
+  spec = r.spec; P = r.values; resetKeys = new Set(r.resetKeys);
+  if (r.ui && r.ui !== UI) { document.body.classList.remove(UI); UI = r.ui; }
+  document.body.classList.add(UI);
+  document.getElementById('bMenu').style.display = UI === 'game' ? '' : 'none';
+  document.getElementById('hpbars').style.display = UI === 'game' ? 'flex' : 'none';
+  document.querySelector('#secStats>summary').textContent = UI === 'game' ? "Stats (P1's side, by P1's driver)" : 'Stats (per mode)';
+  buildControls();
 }
 
 // ------------------------------------------------------------------ buttons & keys
-document.getElementById('bReset').onclick = e => { post('/action', { action: 'reset' }); trailH.length = trailO.length = 0; e.target.blur(); };
+document.getElementById('bReset').onclick = e => { newRound(); e.target.blur(); };
 document.getElementById('bStats').onclick = e => { post('/action', { action: 'resetStats' }); trailH.length = trailO.length = 0; e.target.blur(); };
 document.getElementById('bPause').onclick = e => { post('/action', { action: 'pause' }); e.target.blur(); };
 document.getElementById('bRepair').onclick = e => { post('/action', { action: 'repair' }).then(() => toast('Both robots repaired')); e.target.blur(); };
@@ -183,19 +288,27 @@ document.getElementById('fileIn').onchange = async e => {
   e.target.value = '';
 };
 const keys = new Set();
-const GAME_KEYS = new Set(['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'w', 'a', 's', 'd', ' ', 'enter', 'shift', 'q', 'e', ',', '.', 'v', 'z', 'c', '[', ']']);
+const GAME_KEYS = new Set(['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'w', 'a', 's', 'd', ' ', 'enter', 'shift', 'q', 'e', ',', '.', 'v', 'z', 'c', '[', ']', 'escape']);
 const keyName = e => e.key === 'Shift' ? e.code.toLowerCase() : e.key.toLowerCase();   // shiftleft / shiftright
 function sendKeys() { post('/keys', { keys: [...keys] }); }
 function nudgeWpn(key, d) {
   const v = Math.round(Math.min(1, Math.max(0, P[key] + d)) * 20) / 20; inputs[key] && inputs[key].set(v); setParam(key, v);
-  toast(`${key[0] === 'h' ? 'Our' : 'Opponent'} ${key.endsWith('Fly') ? 'flywheel' : 'weapon'} ${(v * 100).toFixed(0)}%`);
+  toast(`${slotName(key[0])} ${key.endsWith('Fly') ? 'flywheel' : 'weapon'} ${(v * 100).toFixed(0)}%`);
 }
 window.addEventListener('keydown', e => {
-  const k = keyName(e); if (!GAME_KEYS.has(k) && !k.startsWith('shift')) return;
+  const k = keyName(e);
+  if (startOpen) {                 // start screen: Enter fights, Esc goes back to a match in progress; the menus keep their keys
+    if (k === 'enter' && !e.repeat) { e.preventDefault(); fight(); }
+    else if (k === 'escape' && menu.started) { e.preventDefault(); closeStart(true); }
+    return;
+  }
+  if (!GAME_KEYS.has(k) && !k.startsWith('shift')) return;
   if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
   e.preventDefault();
+  if (k === 'escape') { if (UI === 'game' && !e.repeat) openStart(); return; }
+  if (countdown.on) return;        // 3-2-1: nothing moves yet
   if (k === ' ') { if (!e.repeat) post('/action', { action: 'pause' }); return; }
-  if (k === 'enter') { post('/action', { action: 'reset' }); trailH.length = trailO.length = 0; return; }
+  if (k === 'enter') { if (!e.repeat) newRound(); return; }
   if (k === 'v') { if (!e.repeat) setView(view === '3d' ? '2d' : '3d'); return; }
   if (k === 'q' || k === 'e') { nudgeWpn(P.mode === 'manual' ? 'hWpn' : 'oWpn', k === 'e' ? 0.1 : -0.1); return; }
   if (k === ',' || k === '.') { nudgeWpn('oWpn', k === '.' ? 0.1 : -0.1); return; }
@@ -212,53 +325,64 @@ window.addEventListener('keyup', e => {
 window.addEventListener('blur', () => { keys.clear(); sendKeys(); });
 
 // ------------------------------------------------------------------ drawing
-function rrect(x, y, w, h, r) { ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h); }
-function drawRobot(b, g, body, weapon, isUs) {
-  // g: top-down outline in metres, body frame (+x forward, +y left); b: camera centre in px, th CCW
-  const k = S.geom.px, [fx0, fx1, hw] = g.foot;
-  ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(-b.th); ctx.translate(-g.camOff * k, 0); ctx.scale(1, -1);   // y left = up on screen
+function rrect(c, x, y, w, h, r) { c.beginPath(); if (c.roundRect) c.roundRect(x, y, w, h, r); else c.rect(x, y, w, h); }
+function drawRobot(b, g, body, weapon, isUs, c = ctx, k = S.geom.px, cone = isUs) {
+  // g: top-down outline in metres, body frame (+x forward, +y left); b: camera centre in px, th CCW; k: px per metre
+  const [fx0, fx1, hw] = g.foot;
+  c.save(); c.translate(b.x, b.y); c.rotate(-b.th); c.translate(-g.camOff * k, 0); c.scale(1, -1);   // y left = up on screen
   const W = g.weapon;
-  if (isUs && W) { ctx.fillStyle = 'rgba(255,80,80,0.08)'; ctx.beginPath(); ctx.moveTo(W.x * k, 0); ctx.arc(W.x * k, 0, 0.25 * k * (S.arenaFt / 8), -30 * DEG, 30 * DEG); ctx.closePath(); ctx.fill(); }
-  ctx.fillStyle = '#121418';
-  for (const [x, y, r, whw] of g.wheels) ctx.fillRect((x - r) * k, (y - whw) * k, 2 * r * k, 2 * whw * k);
-  ctx.fillStyle = body; ctx.strokeStyle = '#000a'; ctx.lineWidth = 1.5;
+  if (cone && W) { c.fillStyle = 'rgba(255,80,80,0.08)'; c.beginPath(); c.moveTo(W.x * k, 0); c.arc(W.x * k, 0, 0.25 * k * (S.arenaFt / 8), -30 * DEG, 30 * DEG); c.closePath(); c.fill(); }
+  c.fillStyle = '#121418';
+  for (const [x, y, r, whw] of g.wheels) c.fillRect((x - r) * k, (y - whw) * k, 2 * r * k, 2 * whw * k);
+  c.fillStyle = body; c.strokeStyle = '#000a'; c.lineWidth = 1.5;
   const back = fx0 * k, front = fx1 * k, side = hw * k;
   const ol = g.outline;
   if (ol && (ol.body.length || ol.wedge.length)) {     // outline from the collision hulls
-    const poly = (pts, fill) => { ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x * k, y * k) : ctx.moveTo(x * k, y * k)); ctx.closePath(); ctx.fillStyle = fill; ctx.fill(); };
+    const poly = (pts, fill) => { c.beginPath(); pts.forEach(([x, y], i) => i ? c.lineTo(x * k, y * k) : c.moveTo(x * k, y * k)); c.closePath(); c.fillStyle = fill; c.fill(); };
     for (const p of ol.body) poly(p, body);
     for (const p of ol.wedge) poly(p, isUs ? '#8a8f9c' : '#7fb0f0');
-    ctx.strokeStyle = '#0006'; ctx.lineWidth = 1;
-    for (const p of [...ol.body, ...ol.wedge]) { ctx.beginPath(); p.forEach(([x, y], i) => i ? ctx.lineTo(x * k, y * k) : ctx.moveTo(x * k, y * k)); ctx.closePath(); ctx.stroke(); }
+    c.strokeStyle = '#0006'; c.lineWidth = 1;
+    for (const p of [...ol.body, ...ol.wedge]) { c.beginPath(); p.forEach(([x, y], i) => i ? c.lineTo(x * k, y * k) : c.moveTo(x * k, y * k)); c.closePath(); c.stroke(); }
   } else if (g.wedge) {                     // body box + tapered plow to the front edge
     const bodyFront = (W ? W.x - W.r * 0.3 : fx1 - 0.25 * (fx1 - fx0)) * k, bodySide = side * 0.8;
-    rrect(back, -bodySide, bodyFront - back, 2 * bodySide, 4); ctx.fill(); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(bodyFront, -side); ctx.lineTo(front, -side * 0.72); ctx.lineTo(front, side * 0.72); ctx.lineTo(bodyFront, side); ctx.closePath(); ctx.fill(); ctx.stroke();
-  } else { rrect(back, -side, front - back, 2 * side, 5); ctx.fill(); ctx.stroke(); }
+    rrect(c, back, -bodySide, bodyFront - back, 2 * bodySide, 4); c.fill(); c.stroke();
+    c.beginPath(); c.moveTo(bodyFront, -side); c.lineTo(front, -side * 0.72); c.lineTo(front, side * 0.72); c.lineTo(bodyFront, side); c.closePath(); c.fill(); c.stroke();
+  } else { rrect(c, back, -side, front - back, 2 * side, 5); c.fill(); c.stroke(); }
   if (W && W.type === 'arm') {         // arm: posts + signs seen from above, reaching forward / back as it swings
     const reach = W.r * Math.sin((b.arm || 0) * DEG), x0 = Math.min(W.x, W.x + reach) * k, len = Math.max(3, Math.abs(reach) * k);
     const [y0, y1] = W.sign || [W.hw * 0.6, W.hw];
-    ctx.fillStyle = weapon;
-    for (const sg of [1, -1]) ctx.fillRect(x0, Math.min(sg * y0, sg * y1) * k, len, Math.abs(y1 - y0) * k);
-    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(front - 3, 0); ctx.lineTo(front - 17, -9); ctx.lineTo(front - 17, 9); ctx.closePath(); ctx.fill();
+    c.fillStyle = weapon;
+    for (const sg of [1, -1]) c.fillRect(x0, Math.min(sg * y0, sg * y1) * k, len, Math.abs(y1 - y0) * k);
+    c.fillStyle = '#fff'; c.beginPath(); c.moveTo(front - 3, 0); c.lineTo(front - 17, -9); c.lineTo(front - 17, 9); c.closePath(); c.fill();
   } else if (W && W.type === 'fourbar') {   // 4-bar lifter: the two hooked arms, reaching a little further forward as it rises
     const lift = Math.min(1, Math.max(0, (b.arm || 0) / (W.travel || 80))), x1 = front - (1 - lift) * 0.024 * k;
-    ctx.fillStyle = weapon;
-    for (const sg of [1, -1]) ctx.fillRect(W.x * k, (sg * W.hw - 0.006) * k, x1 - W.x * k, 0.012 * k);
-    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(front - 3, 0); ctx.lineTo(front - 17, -9); ctx.lineTo(front - 17, 9); ctx.closePath(); ctx.fill();
+    c.fillStyle = weapon;
+    for (const sg of [1, -1]) c.fillRect(W.x * k, (sg * W.hw - 0.006) * k, x1 - W.x * k, 0.012 * k);
+    c.fillStyle = '#fff'; c.beginPath(); c.moveTo(front - 3, 0); c.lineTo(front - 17, -9); c.lineTo(front - 17, 9); c.closePath(); c.fill();
   } else if (W) {
-    ctx.fillStyle = '#0008'; ctx.fillRect((W.x - W.r) * k, -W.hw * 1.15 * k, 2 * W.r * k, 2 * W.hw * 1.15 * k);
-    ctx.fillStyle = weapon; ctx.globalAlpha = b.rpm > 500 ? 0.6 : 1;
-    ctx.fillRect((W.x - W.r) * k, -W.hw * k, 2 * W.r * k, 2 * W.hw * k); ctx.globalAlpha = 1;
+    c.fillStyle = '#0008'; c.fillRect((W.x - W.r) * k, -W.hw * 1.15 * k, 2 * W.r * k, 2 * W.hw * 1.15 * k);
+    c.fillStyle = weapon; c.globalAlpha = b.rpm > 500 ? 0.6 : 1;
+    c.fillRect((W.x - W.r) * k, -W.hw * k, 2 * W.r * k, 2 * W.hw * k); c.globalAlpha = 1;
   } else {                            // direction arrow for weaponless robots
-    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(front - 3, 0); ctx.lineTo(front - 17, -9); ctx.lineTo(front - 17, 9); ctx.closePath(); ctx.fill();
+    c.fillStyle = '#fff'; c.beginPath(); c.moveTo(front - 3, 0); c.lineTo(front - 17, -9); c.lineTo(front - 17, 9); c.closePath(); c.fill();
   }
-  ctx.restore();
+  c.restore();
 }
 function drawTrail(tr, col) {
   if (tr.length < 2) return;
   ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(tr[0][0], tr[0][1]);
   for (const p of tr) ctx.lineTo(p[0], p[1]); ctx.stroke();
+}
+// Event labels from the sim are written from our robot's side; the game names both robots.
+const GAME_EVENTS = {
+  'WEAPON HIT': 'P1 WEAPON HIT', 'HIT TAKEN': 'P2 WEAPON HIT', 'CLASH (their wedge)': 'P1 WEAPON ON P2 WEDGE', 'WEAPON CLASH': 'WEAPON CLASH',
+  'WEDGE ON WEDGE': 'WEDGE ON WEDGE', 'WEDGED THEM': 'P1 WEDGES P2', 'THEIR WEAPON ON OUR WEDGE': 'P2 WEAPON ON P1 WEDGE',
+  'KNOCKOUT': 'P2 KNOCKED OUT', "WE'RE KNOCKED OUT": 'P1 KNOCKED OUT', 'WEAPON ON WALL': 'P1 WEAPON ON WALL', 'WALL': 'P1 HITS THE WALL',
+};
+function gameEventText(f) {
+  if (!f.label) return f.who === 'them' ? 'P2 WEAPON HIT' : `${f.wow ? 'WEAPON CLASH' : 'P1 HIT'} ${f.v.toFixed(1)} ft/s`;
+  if (GAME_EVENTS[f.label]) return GAME_EVENTS[f.label];
+  return `${f.who === 'them' ? 'P2' : 'P1'} ${f.label}`;           // bites: "P1 BITE 4 mm, 120 J"
 }
 const floorImg = new Image(); let floorSrc = '';
 function draw() {
@@ -273,7 +397,8 @@ function draw() {
   ctx.strokeStyle = '#5a606c'; ctx.lineWidth = 4; ctx.strokeRect(2, 2, ARENA - 4, ARENA - 4);
   if (!S) return;
   ctx.fillStyle = '#ffffff88'; ctx.font = '11px system-ui';
-  ctx.fillText(`${S.arenaFt}' x ${S.arenaFt}' cage · ${S.geom.H.name} vs ${S.geom.O.name}${S.pvp ? ' · PVP' : ''}`, 12, 20);
+  if (UI === 'game') ctx.fillText(`${S.arenaFt}' x ${S.arenaFt}' cage`, 12, ARENA - 12);   // the health bars name the robots
+  else ctx.fillText(`${S.arenaFt}' x ${S.arenaFt}' cage · ${S.geom.H.name} vs ${S.geom.O.name}${S.pvp ? ' · PVP' : ''}`, 12, 20);
   if (P.trails) { drawTrail(trailH, 'rgba(255,110,110,0.35)'); drawTrail(trailO, 'rgba(110,180,255,0.35)'); }
   const b = S.bots, d = S.dbg || {};
   if (b && b.huey && b.enemy) {
@@ -289,59 +414,278 @@ function draw() {
     }
     if (b.enemy) { ctx.strokeStyle = 'rgba(120,180,255,0.7)'; ctx.beginPath(); ctx.arc(b.enemy.center[0], b.enemy.center[1], 0.3 * PXFT, 0, 2 * Math.PI); ctx.stroke(); }
   }
-  if (S.mode !== 'legacy' && S.mode !== 'manual' && d.ePred) {
-    ctx.fillStyle = '#ffd479';
-    for (const p of [d.ePred, d.hPred]) { ctx.beginPath(); ctx.arc(p[0], p[1], 4, 0, 2 * Math.PI); ctx.fill(); }
-  }
-  if (S.mode === 'intercept' && d.icpt) {
-    const [x, y] = d.icpt; ctx.strokeStyle = '#ffd479'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(x - 7, y - 7); ctx.lineTo(x + 7, y + 7); ctx.moveTo(x + 7, y - 7); ctx.lineTo(x - 7, y + 7); ctx.stroke();
-  }
+  const preds = (dd, m, col) => {   // an AI's predicted positions (PN / intercept) and intercept point
+    if ((m === 'pn' || m === 'intercept') && dd.ePred) {
+      ctx.fillStyle = col;
+      for (const p of [dd.ePred, dd.hPred]) { ctx.beginPath(); ctx.arc(p[0], p[1], 4, 0, 2 * Math.PI); ctx.fill(); }
+    }
+    if (m === 'intercept' && dd.icpt) {
+      const [x, y] = dd.icpt; ctx.strokeStyle = col; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(x - 7, y - 7); ctx.lineTo(x + 7, y + 7); ctx.moveTo(x + 7, y - 7); ctx.lineTo(x - 7, y + 7); ctx.stroke();
+    }
+  };
+  if (S.ai && S.ai.h) preds(d, S.mode, '#ffd479');
+  if (S.ai && S.ai.o) preds(S.dbgO || {}, S.opp, '#9fd0ff');
   drawRobot(S.O, S.geom.O, '#3d7fd9', '#ffc94d', false); drawRobot(S.H, S.geom.H, '#5a5f6b', '#ff4d4d', true);
   for (const f of S.events || []) {
     const a = (S.t - f.t) / 0.6; if (a < 0 || a > 1) continue;
-    const col = f.who === 'them' ? `rgba(255,110,110,${1 - a})` : `rgba(255,212,121,${1 - a})`;
+    const col = UI === 'game' ? (f.who === 'them' ? `rgba(121,184,255,${1 - a})` : `rgba(255,140,120,${1 - a})`)
+      : f.who === 'them' ? `rgba(255,110,110,${1 - a})` : `rgba(255,212,121,${1 - a})`;
     ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(f.x, f.y, 10 + 50 * a, 0, 2 * Math.PI); ctx.stroke();
     ctx.fillStyle = col; ctx.font = 'bold 14px system-ui';
-    const txt = f.label ? (f.pts == null ? f.label : `${f.label} ${f.pts > 0 ? '+' : ''}${f.pts}`) : (f.who === 'them' ? 'TAKEN' : `${f.wow ? 'WEAPON CLASH' : 'HIT'} ${f.v.toFixed(1)} ft/s`);
+    const txt = UI === 'game' ? gameEventText(f)
+      : f.label ? (f.pts == null ? f.label : `${f.label} ${f.pts > 0 ? '+' : ''}${f.pts}`) : (f.who === 'them' ? 'TAKEN' : `${f.wow ? 'WEAPON CLASH' : 'HIT'} ${f.v.toFixed(1)} ft/s`);
     ctx.fillText(txt, f.x + 14, f.y - 14 - 20 * a);
   }
-  if (S.paused) { ctx.fillStyle = '#000a'; ctx.fillRect(0, 0, ARENA, ARENA); ctx.fillStyle = '#fff'; ctx.font = 'bold 28px system-ui'; ctx.fillText('PAUSED', ARENA / 2 - 60, ARENA / 2); }
+  if (S.paused && !startOpen && !countdown.on) { ctx.fillStyle = '#000a'; ctx.fillRect(0, 0, ARENA, ARENA); ctx.fillStyle = '#fff'; ctx.font = 'bold 28px system-ui'; ctx.fillText('PAUSED', ARENA / 2 - 60, ARENA / 2); }
 }
 
 const f = (x, dd = 1) => (x == null || !Number.isFinite(x)) ? '  —' : x.toFixed(dd).padStart(6);
 function updateHud() {
-  const d = S.dbg || {}, c = S.cmd, st = S.stats[S.mode];
-  let s = `mode  ${MODES[S.mode].padEnd(10)} round ${f(S.roundT)} s${S.pvp ? '   PVP: WASD vs arrows' : ''}\nstate ${S.state}\n`;
-  s += `err   ${f(d.err)}°   dist ${f((d.dist || 0) / PXFT, 2)} ft\n`;
-  if (S.mode === 'pn') s += `λ̇    ${f((d.losRate || 0) / DEG, 0)}°/s  Vc ${f((d.vc || 0) / PXFT)} ft/s\nω_pn ${f((d.wPN || 0) / DEG, 0)}°/s  PN wt ${f(d.pnW, 2)}  point wt ${f(d.wt, 2)}\n`;
-  if (S.mode === 'intercept') s += `t_go  ${f(d.tgo, 2)} s\n`;
+  const d = S.dbg || {}, c = S.cmd, st = S.stats[S.mode], G = UI === 'game';
+  const nH = G ? 'P1  ' : 'ours', nO = G ? 'P2  ' : 'opp ';
+  let s = G ? `P1 ${DRIVER_NAMES[S.mode]}  vs  P2 ${DRIVER_NAMES[S.opp] || S.opp}   round ${f(S.roundT)} s${S.pvp ? '   (P1 WASD, P2 arrows)' : ''}\n`
+            : `mode  ${MODES[S.mode].padEnd(10)} round ${f(S.roundT)} s${S.pvp ? '   PVP: WASD vs arrows' : ''}\n`;
+  if (S.ai.h || !G) {
+    s += `${G ? 'P1 AI' : 'state'} ${S.state}\n`;
+    s += `err   ${f(d.err)}°   dist ${f((d.dist || 0) / PXFT, 2)} ft\n`;
+    if (S.mode === 'pn') s += `λ̇    ${f((d.losRate || 0) / DEG, 0)}°/s  Vc ${f((d.vc || 0) / PXFT)} ft/s\nω_pn ${f((d.wPN || 0) / DEG, 0)}°/s  PN wt ${f(d.pnW, 2)}  point wt ${f(d.wt, 2)}\n`;
+    if (S.mode === 'intercept') s += `t_go  ${f(d.tgo, 2)} s\n`;
+  }
   s += `cmd   speed ${f(c.speed, 2)} turn ${f(c.turn, 2)}\n      L ${f(c.left, 2)}  R ${f(c.right, 2)}\n`;
+  if (S.ai.o) { const e = S.dbgO || {}; s += `${G ? 'P2 AI' : 'opp AI'} ${S.stateO}   err ${f(e.err)}°  dist ${f((e.dist || 0) / PXFT, 2)} ft\n`; }
   const fly = b => b.flyRpm == null ? '' : `\n      flywheel ${f(b.flyRpm, 0)} rpm  cancels ${b.cancel == null ? '–' : f(b.cancel * 100, 0) + '%'} of the gyro`;
   const wpn = b => b.arm == null ? `wpn ${f(b.rpm, 0)} rpm` : `arm ${f(b.arm, 0)}°`;
-  s += `ours  ${f(S.H.v)} ft/s ${f(S.H.w, 0)}°/s  ${wpn(S.H)}  roll ${f(S.H.roll, 1)}°${S.H.up < 0 ? '  UPSIDE DOWN' : ''}${S.inv && S.inv.h ? ' (driving inverted)' : ''}${fly(S.H)}\n`;
-  s += `opp   ${f(S.O.v)} ft/s ${f(S.O.w, 0)}°/s  ${wpn(S.O)}  roll ${f(S.O.roll, 1)}°${S.O.up < 0 ? '  UPSIDE DOWN' : ''}${S.inv && S.inv.o ? ' (driving inverted)' : ''}${fly(S.O)}\n`;
-  s += `cal   top ${f(S.cal.speed)} ft/s  spin ${f(S.cal.spin, 0)}°/s   physics step ${S.near ? 'fine (near)' : 'normal'}\n`;
-  s += `round score events ${S.roundEvents}${S.roundOver ? ' (round over)' : ''}   points ${st.points.toFixed(2)}\n`;
-  s += `hits ${st.hits}  taken ${st.taken}  clashes ${st.wow}  we flipped ${st.flips}  they flipped ${st.oflips}`;
+  s += `${nH}  ${f(S.H.v)} ft/s ${f(S.H.w, 0)}°/s  ${wpn(S.H)}  roll ${f(S.H.roll, 1)}°${S.H.up < 0 ? '  UPSIDE DOWN' : ''}${S.inv && S.inv.h ? ' (driving inverted)' : ''}${fly(S.H)}\n`;
+  s += `${nO}  ${f(S.O.v)} ft/s ${f(S.O.w, 0)}°/s  ${wpn(S.O)}  roll ${f(S.O.roll, 1)}°${S.O.up < 0 ? '  UPSIDE DOWN' : ''}${S.inv && S.inv.o ? ' (driving inverted)' : ''}${fly(S.O)}\n`;
+  s += `cal   ${G ? 'P1 ' : ''}top ${f(S.cal.speed)} ft/s  spin ${f(S.cal.spin, 0)}°/s${S.cal.o && S.ai.o ? `   ${G ? 'P2' : 'opp'} ${f(S.cal.o.calSpeed)} ft/s ${f(S.cal.o.calSpin, 0)}°/s` : ''}\n`;
+  s += `      physics step ${S.near ? 'fine (near)' : 'normal'}\n`;
+  s += `round score events ${S.roundEvents}${S.roundOver ? ' (round over)' : ''}   ${G ? "P1's points" : 'points'} ${st.points.toFixed(2)}\n`;
+  s += G ? `P1 hits ${st.hits}  P2 hits ${st.taken}  clashes ${st.wow}  P1 flipped ${st.flips}  P2 flipped ${st.oflips}`
+         : `hits ${st.hits}  taken ${st.taken}  clashes ${st.wow}  we flipped ${st.flips}  they flipped ${st.oflips}`;
   if (S.dmg) {
     const bar = b => { const n = Math.round(10 * b.hp / b.max); return '█'.repeat(n) + '░'.repeat(10 - n); };
     const lost = b => Object.entries(b.wheels).filter(([, v]) => v <= 0).map(([k]) => k);
     const line = (nm, b) => { const l = lost(b); return `\n${nm} HP ${bar(b)} ${f(b.hp, 0)}/${b.max.toFixed(0)} J${b.ko ? '  KNOCKED OUT' : ''}${l.length ? '  wheels lost: ' + l.join(' ') : ''}`; };
-    s += line('ours', S.dmg.h) + line('opp ', S.dmg.o);
-    s += `\nbites ${st.bites} (${st.dmg.toFixed(0)} J)  taken ${st.bitesTaken} (${st.dmgTaken.toFixed(0)} J)  KOs ${st.kos}  KO'd ${st.kod}`;
+    s += line(nH, S.dmg.h) + line(nO, S.dmg.o);
+    s += G ? `\nP1 bites ${st.bites} (${st.dmg.toFixed(0)} J)  P2 bites ${st.bitesTaken} (${st.dmgTaken.toFixed(0)} J)  P1 KOs ${st.kos}  P2 KOs ${st.kod}`
+           : `\nbites ${st.bites} (${st.dmg.toFixed(0)} J)  taken ${st.bitesTaken} (${st.dmgTaken.toFixed(0)} J)  KOs ${st.kos}  KO'd ${st.kod}`;
   }
   document.getElementById('hud').textContent = s;
 }
 function updateStats() {
-  let h = '<tr><th>Mode</th><th>time s</th><th>points</th><th>pts/min</th><th>rounds</th><th>1st score</th><th>hits</th><th>taken</th><th>dmg J/min</th><th>taken J/min</th><th>KOs</th><th>KO&#39;d</th></tr>';
+  let h = `<tr><th>${UI === 'game' ? 'P1 driver' : 'Mode'}</th><th>time s</th><th>points</th><th>pts/min</th><th>rounds</th><th>1st score</th><th>hits</th><th>taken</th><th>dmg J/min</th><th>taken J/min</th><th>KOs</th><th>KO&#39;d</th></tr>`;
   for (const m in MODES) {
+    if (!S.stats[m] || (m !== S.mode && !S.stats[m].time && !(m in { legacy: 1, pn: 1, intercept: 1, manual: 1 }))) continue;
     const s = S.stats[m], avg = s.ttfh.length ? (s.ttfh.reduce((a, b) => a + b, 0) / s.ttfh.length).toFixed(2) : '—';
     const fs = s.tfs.length ? (s.tfs.reduce((a, b) => a + b, 0) / s.tfs.length).toFixed(2) : '—';
-    h += `<tr class="${m === S.mode ? 'active' : ''}"><td>${MODES[m]}</td><td>${s.time.toFixed(0)}</td><td>${s.points.toFixed(2)}</td><td>${s.time > 1 ? (s.points / s.time * 60).toFixed(1) : '—'}</td><td>${s.scored_rounds}</td><td>${fs}</td><td>${s.hits}</td><td>${s.taken}</td><td>${s.time > 1 ? (s.dmg / s.time * 60).toFixed(0) : '—'}</td><td>${s.time > 1 ? (s.dmgTaken / s.time * 60).toFixed(0) : '—'}</td><td>${s.kos}</td><td>${s.kod}</td></tr>`;
+    h += `<tr class="${m === S.mode ? 'active' : ''}"><td>${UI === 'game' ? DRIVER_NAMES[m] : MODES[m]}</td><td>${s.time.toFixed(0)}</td><td>${s.points.toFixed(2)}</td><td>${s.time > 1 ? (s.points / s.time * 60).toFixed(1) : '—'}</td><td>${s.scored_rounds}</td><td>${fs}</td><td>${s.hits}</td><td>${s.taken}</td><td>${s.time > 1 ? (s.dmg / s.time * 60).toFixed(0) : '—'}</td><td>${s.time > 1 ? (s.dmgTaken / s.time * 60).toFixed(0) : '—'}</td><td>${s.kos}</td><td>${s.kod}</td></tr>`;
   }
   document.getElementById('stats').innerHTML = h;
 }
+
+// ------------------------------------------------------------------ game: start screen, countdown, health bars, KO
+let startOpen = false;
+const menu = { robots: null, sel: {}, wasRunning: false, started: false, busy: false };   // started: a match was begun on this page
+const countdown = { on: false, t: null };
+const flash = { big: '', col: '#fff', until: 0 };
+const CLASS_DEFAULT = { '3lb': ['bink', 'bink'], '12lb': ['benny', 'apollo'] };      // when the arena changes class
+const WEAPON_NAMES = { vertical: 'vertical spinner', arm: 'servo arms', fourbar: 'four-bar lifter', none: 'no weapon' };
+
+async function openStart() {
+  if (UI !== 'game' || startOpen) return;
+  cancelCountdown();
+  menu.wasRunning = !!(S && !S.paused);
+  post('/action', { action: 'hold' });
+  keys.clear(); sendKeys();
+  if (!menu.robots) {
+    document.getElementById('stGo').textContent = 'Loading robots…';
+    menu.robots = await fetch('/robots').then(r => r.json());
+    document.getElementById('stGo').textContent = 'FIGHT!';
+  }
+  menu.sel = { arena: P.arena, hType: P.hType, oType: P.oType, mode: P.mode, opp: P.opp };
+  startOpen = true;
+  renderStart();
+  document.getElementById('start').style.display = 'flex';
+  renderBanner();
+}
+function closeStart(resume) {
+  startOpen = false;
+  document.getElementById('start').style.display = 'none';
+  if (resume && menu.wasRunning) post('/action', { action: 'play' });
+  renderBanner();
+}
+function renderStart() {
+  const sel = menu.sel, ar = document.getElementById('stArenas');
+  ar.innerHTML = '';
+  for (const [v, t] of spec.find(u => u.key === 'arena').options) {
+    const b = Object.assign(document.createElement('button'), { className: sel.arena === v ? 'on' : '', textContent: t });
+    b.onclick = e => { e.target.blur(); pickArena(v); };
+    ar.appendChild(b);
+  }
+  fillRobotSel('stH', 'hType'); fillRobotSel('stO', 'oType');
+  fillDriverSel('stDrvH', 'mode'); fillDriverSel('stDrvO', 'opp');
+  updateStartInfo();
+}
+function pickArena(v) {          // arena ids are the weight classes ('3lb', '12lb'): robots of another class swap to a default
+  const sel = menu.sel, R = menu.robots, [dh, dO] = CLASS_DEFAULT[v] || [];
+  sel.arena = v;
+  if (dh && R[sel.hType].class !== v) sel.hType = dh;
+  if (dO && R[sel.oType].class !== v) sel.oType = dO;
+  renderStart();
+}
+function fillRobotSel(id, key) {
+  const s = document.getElementById(id), R = menu.robots, cls = menu.sel.arena;
+  s.innerHTML = '';
+  const ids = Object.keys(R), inCls = ids.filter(r => R[r].class === cls), other = ids.filter(r => R[r].class !== cls);
+  for (const [title, list] of [[`${cls.replace('lb', ' lb')} class`, inCls], ['Other classes', other]]) {
+    if (!list.length) continue;
+    const g = Object.assign(document.createElement('optgroup'), { label: title });
+    for (const r of list) g.appendChild(Object.assign(document.createElement('option'), { value: r, textContent: R[r].name }));
+    s.appendChild(g);
+  }
+  s.value = menu.sel[key];
+  s.onchange = () => { menu.sel[key] = s.value; s.blur(); updateStartInfo(); };
+}
+function fillDriverSel(id, key) {
+  const s = document.getElementById(id), opts = spec.find(u => u.key === key).options;
+  s.innerHTML = '';
+  const tidy = t => { t = t.replace(/^(AI|Script): /, ''); return t[0].toUpperCase() + t.slice(1); };
+  const groups = [['Human', opts.filter(([v]) => HUMAN.has(v)), () => 'Keyboard or RC controller'],
+                  ["AI: the team's controller, seeing through the camera model", opts.filter(([v]) => AI_MODES.has(v)), tidy],
+                  ['Scripted', opts.filter(([v]) => !HUMAN.has(v) && !AI_MODES.has(v)), tidy]];
+  for (const [title, list, name] of groups) {
+    const g = Object.assign(document.createElement('optgroup'), { label: title });
+    for (const [v, t] of list) g.appendChild(Object.assign(document.createElement('option'), { value: v, textContent: name(t) }));
+    s.appendChild(g);
+  }
+  s.value = menu.sel[key];
+  s.onchange = () => { menu.sel[key] = s.value; s.blur(); updateStartInfo(); };
+}
+function robotInfo(r) {
+  const lb = r.mass_lb ? `${+r.mass_lb.toFixed(2)} lb` : '';
+  return [lb, WEAPON_NAMES[r.weapon] || r.weapon, r.flywheel ? 'anti-gyro flywheel' : '', r.walker ? 'shuffler drive' : '',
+          r.class !== menu.sel.arena ? `${r.class.replace('lb', ' lb')} class` : ''].filter(Boolean).join(' · ');
+}
+function keyHint(sl) {
+  const sel = menu.sel, mine = sl === 'h' ? sel.mode : sel.opp, other = sl === 'h' ? sel.opp : sel.mode;
+  if (AI_MODES.has(mine)) return `Drives itself from the overhead camera (${P.latency} ms latency, noise), like the real robot`;
+  if (!HUMAN.has(mine)) return 'Scripted behaviour';
+  if (HUMAN.has(other)) return sl === 'h' ? 'WASD · Left Shift = half · Q / E weapon · Z / C flywheel'
+                                          : 'Arrows · Right Shift = half · , / . weapon · [ / ] flywheel';
+  return 'WASD or arrows · Shift = half · Q / E weapon · Z / C flywheel · or an RC controller';
+}
+function updateStartInfo() {
+  const R = menu.robots, sel = menu.sel;
+  document.getElementById('stInfoH').textContent = robotInfo(R[sel.hType]);
+  document.getElementById('stInfoO').textContent = robotInfo(R[sel.oType]);
+  document.getElementById('stKeysH').textContent = keyHint('h');
+  document.getElementById('stKeysO').textContent = keyHint('o');
+  // top-down previews at one shared scale, so the two robots compare in size
+  const gs = [R[sel.hType].geom, R[sel.oType].geom], size = 220;
+  const ext = g => Math.max(g.foot[1] - g.foot[0], 2 * g.foot[2], g.weapon ? 2 * g.weapon.hw : 0);
+  const k = 0.78 * size / Math.max(ext(gs[0]), ext(gs[1]));
+  const bars = [[0.3048, '1 ft'], [0.1524, '6 in'], [0.0762, '3 in'], [0.0508, '2 in'], [0.0254, '1 in']];
+  const [len, txt] = bars.find(([m]) => m * k <= 0.45 * size) || bars[bars.length - 1];
+  for (const [id, g, body, wpn, p1] of [['stPrevH', gs[0], '#5a5f6b', '#ff4d4d', true], ['stPrevO', gs[1], '#3d7fd9', '#ffc94d', false]]) {
+    const c2 = document.getElementById(id).getContext('2d');
+    c2.clearRect(0, 0, size, size);
+    drawRobot({ x: size / 2, y: size / 2, th: Math.PI / 2, rpm: 0, arm: 0 }, g, body, wpn, p1, c2, k, false);
+    c2.fillStyle = '#99a0ad'; c2.font = '10px system-ui';
+    c2.fillRect(10, size - 12, len * k, 2); c2.fillText(txt, 10, size - 16);
+  }
+}
+async function fight() {
+  if (menu.busy) return;
+  menu.busy = true;
+  const btn = document.getElementById('stGo'); btn.textContent = 'Building the arena…';
+  try {
+    const r = await post('/match', menu.sel);
+    if (!r.ok) { toast(r.error || 'Could not start the match'); return; }
+    P = r.values;
+    for (const [k, v] of Object.entries(P)) inputs[k] && inputs[k].set(v);
+    trailH.length = trailO.length = 0;
+    menu.started = true;
+    closeStart(false);
+    startCountdown();
+  } catch (err) { toast('Could not start the match: ' + err.message); }
+  finally { menu.busy = false; btn.textContent = 'FIGHT!'; }
+}
+async function newRound() {     // Enter / Reset round: in the game, respawn and count down again
+  trailH.length = trailO.length = 0;
+  if (UI !== 'game') { post('/action', { action: 'reset' }); return; }
+  await post('/action', { action: 'hold' });
+  await post('/action', { action: 'reset' });
+  startCountdown();
+}
+function startCountdown() {
+  cancelCountdown();
+  countdown.on = true;
+  let n = 3;
+  const tick = () => {
+    if (n > 0) { setFlash(String(n), '#ffffff', 700); n--; countdown.t = setTimeout(tick, 650); return; }
+    countdown.on = false;
+    setFlash('FIGHT!', '#ffd479', 700);
+    post('/action', { action: 'play' });
+  };
+  tick();
+}
+function cancelCountdown() { clearTimeout(countdown.t); countdown.on = false; flash.big = ''; renderBanner(); }
+function setFlash(big, col, ms) { flash.big = big; flash.col = col; flash.until = performance.now() + ms; renderBanner(); }
+function renderBanner() {
+  const el = document.getElementById('banner');
+  let big = '', sub = '', col = '#fff';
+  if (UI === 'game' && !startOpen) {
+    if (flash.big && performance.now() < flash.until) { big = flash.big; col = flash.col; }
+    else if (S && S.dmg && (S.dmg.h.ko || S.dmg.o.ko)) {
+      const h = S.dmg.h.ko, o = S.dmg.o.ko;
+      big = h && o ? 'DOUBLE KO' : h ? 'P2 WINS' : 'P1 WINS';
+      col = h && o ? '#ffffff' : h ? '#79b8ff' : '#ff7b7b';
+      sub = `${h && o ? 'Both robots' : h ? 'P1' : 'P2'} knocked out · Enter = rematch · Esc = menu`;
+    }
+  }
+  el.style.display = big ? 'flex' : 'none';
+  if (big) { el.firstElementChild.textContent = big; el.firstElementChild.style.color = col; el.lastElementChild.textContent = sub; }
+}
+const hpEls = {};
+function hpFade() {              // 2D view: a health bar fades while a robot is underneath it
+  const fr = document.getElementById('frame').getBoundingClientRect(), sx = ARENA / fr.width;
+  const rad = g => Math.max(-g.foot[0], g.foot[1], g.foot[2]) * S.geom.px;      // robot's reach from its camera centre (px)
+  const bots = [[S.H, rad(S.geom.H)], [S.O, rad(S.geom.O)]];
+  for (const id of ['hpH', 'hpO']) {
+    const el = document.getElementById(id), r = el.getBoundingClientRect();
+    const x0 = (r.left - fr.left) * sx, x1 = (r.right - fr.left) * sx, y1 = (r.bottom - fr.top) * sx;   // bars are at the top
+    const under = view === '2d' && bots.some(([b, q]) => b.x + q > x0 && b.x - q < x1 && b.y - q < y1);
+    el.style.opacity = under ? 0.25 : 1;
+  }
+}
+function updateHpBars() {
+  if (UI !== 'game' || !S) return;
+  hpFade();
+  for (const [sl, id, g] of [['h', 'hpH', S.geom.H], ['o', 'hpO', S.geom.O]]) {
+    let e = hpEls[sl];
+    if (!e) {
+      const root = document.getElementById(id);
+      root.innerHTML = `<div class="nm"><b class="${sl === 'h' ? 'p1' : 'p2'}"></b><span class="drv"></span></div>
+        <div class="track"><div class="fill"></div></div><div class="num"><span class="v"></span><span class="lost"></span></div>`;
+      e = hpEls[sl] = { nm: root.querySelector('b'), drv: root.querySelector('.drv'), fill: root.querySelector('.fill'),
+                        v: root.querySelector('.v'), lost: root.querySelector('.lost') };
+    }
+    e.nm.textContent = `${sl === 'h' ? 'P1' : 'P2'} · ${shortName(g.name)}`;
+    const drv = sl === 'h' ? S.mode : S.opp;
+    e.drv.textContent = (DRIVER_NAMES[drv] || drv) + (S.pad && S.pad[sl] ? ' (RC)' : '');
+    const d = S.dmg && S.dmg[sl];
+    if (!d) { e.fill.style.width = '100%'; e.fill.style.backgroundColor = '#5a606c'; e.v.textContent = 'damage off'; e.lost.textContent = ''; continue; }
+    const frac = Math.max(0, Math.min(1, d.hp / d.max)), dec = d.max < 1000 ? 2 : 1;
+    e.fill.style.width = (frac * 100).toFixed(1) + '%';
+    e.fill.style.backgroundColor = d.ko ? '#5a606c' : frac > 0.5 ? '#4cc66a' : frac > 0.25 ? '#e8c547' : '#e5534b';
+    e.v.textContent = d.ko ? 'KNOCKED OUT' : `${(d.hp / 1000).toFixed(dec)} / ${(d.max / 1000).toFixed(dec)} kJ`;
+    const lost = Object.values(d.wheels).filter(v => v <= 0).length;
+    e.lost.textContent = lost ? `${lost} wheel${lost > 1 ? 's' : ''} lost` : '';
+  }
+}
+document.getElementById('bMenu').onclick = e => { e.target.blur(); openStart(); };
+document.getElementById('stGo').onclick = e => { e.target.blur(); fight(); };
 
 // ------------------------------------------------------------------ 3D view (three.js, loaded on demand)
 let view = '2d', T = null, three = null, scene3 = null, loadingScene = false;
@@ -454,7 +798,6 @@ const LEARN_MSG = {
   wpn: 'Learn: with the weapon control at OFF, move it to FULL now (3 s)…',
   fly: 'Learn: with the flywheel control at OFF, move it to FULL now (3 s)…',
 };
-const SLOT_NAMES = { h: 'Our robot', o: 'Opponent' };
 const PADCFG_KEY = 'nhrlSimPads';
 const clone = o => JSON.parse(JSON.stringify(o));
 const clamp1 = v => Math.max(-1, Math.min(1, v));
@@ -502,8 +845,10 @@ function padDrive(slot, gp) {
 }
 function assignPad(slot, key) {
   padCfg[slot].id = key; savePadCfg();
-  if (key && slot === 'h' && P.mode !== 'manual') { setParam('mode', 'manual'); inputs.mode && inputs.mode.set('manual'); toast('Our logic → Manual: the controller drives our robot'); }
-  if (key && slot === 'o' && P.opp !== 'keyboard') { setParam('opp', 'keyboard'); inputs.opp && inputs.opp.set('keyboard'); toast('Opponent driver → You: the controller drives the opponent'); }
+  if (key && slot === 'h' && P.mode !== 'manual') { setParam('mode', 'manual'); inputs.mode && inputs.mode.set('manual');
+    toast(UI === 'game' ? 'P1 driver → Human: the controller drives P1' : 'Our logic → Manual: the controller drives our robot'); }
+  if (key && slot === 'o' && P.opp !== 'keyboard') { setParam('opp', 'keyboard'); inputs.opp && inputs.opp.set('keyboard');
+    toast(UI === 'game' ? 'P2 driver → Human: the controller drives P2' : 'Opponent driver → You: the controller drives the opponent'); }
   renderPads();
 }
 let learn = null, calib = null;
@@ -587,7 +932,7 @@ function renderPads() {
   for (const slot of ['h', 'o']) {
     const c = padCfg[slot], gp = findPad(c.id), els = padEls[slot] = {};
     const box = document.createElement('div'); box.className = 'padslot';
-    box.innerHTML = `<div class="title"><b>${SLOT_NAMES[slot]}</b><span class="st"></span></div>`;
+    box.innerHTML = `<div class="title"><b class="${UI === 'game' ? (slot === 'h' ? 'p1' : 'p2') : ''}">${slotName(slot)}</b><span class="st"></span></div>`;
     els.st = box.querySelector('.st');
     const mkSel = (label, opts, val, on) => {
       const row = document.createElement('div'); row.className = 'row sel';
@@ -697,13 +1042,14 @@ async function poll() {
     trailH.push([S.H.x, S.H.y]); trailO.push([S.O.x, S.O.y]);
     if (trailH.length > 150) trailH.shift(); if (trailO.length > 150) trailO.shift();
     if (P.autoCal) for (const k of ['calSpeed', 'calSpin']) { const v = k === 'calSpeed' ? S.cal.speed : S.cal.spin; if (P[k] !== v) { P[k] = v; inputs[k] && inputs[k].set(v); } }
-    updateHud();
+    updateHud(); updateHpBars(); renderBanner();
     if (performance.now() - lastStats > 250) { updateStats(); lastStats = performance.now(); }
   } catch (e) { document.getElementById('conn').style.display = 'block'; }
   inflight = false;
 }
 function frame() { poll(); draw(); requestAnimationFrame(frame); }
-loadSpec().then(() => { renderPads(); requestAnimationFrame(frame); }).catch(() => { document.getElementById('conn').style.display = 'block'; });
+loadSpec().then(() => { renderPads(); requestAnimationFrame(frame); if (UI === 'game') openStart(); })
+  .catch(() => { document.getElementById('conn').style.display = 'block'; });
 </script>
 </body>
 </html>

@@ -38,6 +38,13 @@ def _slot_section(slot, title):
     return out
 
 
+# Drivers: either robot can be driven by the team's AI, a person (keyboard / RC controller) or a script.
+# Our robot's driver is `mode` ("manual" = a person), the opponent's is `opp` ("keyboard" = a person).
+AI_DRIVERS = [["legacy", "AI: current (ram_ram port)"], ["pn", "AI: PN + pointing"], ["intercept", "AI: intercept (lead pursuit)"]]
+SCRIPT_DRIVERS = [["still", "Script: stationary"], ["turret", "Script: turret (faces the other robot, holds still)"],
+                  ["advance", "Script: faces the other robot + advances"], ["juke", "Script: faces it, jukes when it closes in"],
+                  ["jink", "Script: random jinks"], ["evade", "Script: sidestep evader (250 ms reaction)"], ["circle", "Script: orbit arena center"]]
+
 SPEC: list[dict] = [
     {"sec": "Arena & robots"},
     {"key": "arena", "type": "select", "label": "Arena", "default": "3lb", "apply": "reset",
@@ -45,11 +52,9 @@ SPEC: list[dict] = [
     {"key": "hType", "type": "select", "label": "Our robot", "default": "bink", "apply": "reset", "options": ROBOT_OPTIONS},
     {"key": "oType", "type": "select", "label": "Opponent robot", "default": "bink", "apply": "reset", "options": ROBOT_OPTIONS},
     {"key": "mode", "type": "select", "label": "Our robot's logic", "default": "pn",
-     "options": [["legacy", "Current (ram_ram port)"], ["pn", "PN + pointing"], ["intercept", "Intercept (lead pursuit)"], ["manual", "Manual: you drive it (WASD; PVP)"]]},
+     "options": AI_DRIVERS + [["manual", "Manual: you drive it (WASD; PVP)"]] + SCRIPT_DRIVERS},
     {"key": "opp", "type": "select", "label": "Opponent driver", "default": "keyboard",
-     "options": [["keyboard", "You (arrows; WASD too unless PVP)"], ["still", "Script: stationary"], ["turret", "Script: turret (faces you, holds still)"],
-                 ["advance", "Script: faces you + advances"], ["juke", "Script: faces you, jukes when you close in"],
-                 ["jink", "Script: random jinks"], ["evade", "Script: sidestep evader (250 ms reaction)"], ["circle", "Script: orbit arena center"]]},
+     "options": [["keyboard", "You (arrows; WASD too unless PVP)"]] + SCRIPT_DRIVERS + AI_DRIVERS},
     {"sec": "Weapons"},
     {"key": "hWpn", "type": "float", "label": "Our robot: weapon power (Q / E); arm robots: servo position (0 = forward round under, 1 = back); Nardo lifter: 0 = stowed, 1 = raised", "min": 0, "max": 1, "step": 0.05, "default": 0.5},
     {"key": "oWpn", "type": "float", "label": "Opponent: weapon power (Q / E, or , / . in PVP); arm robots: servo position", "min": 0, "max": 1, "step": 0.05, "default": 0.5},
@@ -70,7 +75,7 @@ SPEC: list[dict] = [
     {"key": "dmgCarry", "type": "bool", "label": "Damage carries over between rounds (repaired after a KO, Reset stats or Repair)", "default": True},
 
     {"sec": "Logic options & PID gains (current / intercept)"},
-    {"key": "pnProfiles", "type": "bool", "label": "Load the PN profile for our robot + arena when either changes", "default": True},
+    {"key": "pnProfiles", "type": "bool", "label": "Load the PN profile for our robot + arena when either changes (an AI-driven opponent uses its own robot's profile)", "default": True},
     {"key": "recovery", "type": "bool", "label": "Recovery / wall-escape logic (can_recover)", "default": True},
     {"key": "invertDrive", "type": "bool", "label": "Inverted drive: when upside down (IMU + image check), swap and negate L/R", "default": True},
     {"key": "turnKp", "type": "float", "label": "turn_pid kp (per deg) [current, intercept]", "min": 0, "max": 0.03, "step": 0.0005, "default": 0.008},

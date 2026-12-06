@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Start the Bink guidance sim: MuJoCo physics + browser control panel.
+"""Start the NHRL sim: MuJoCo physics + browser control panel.
 
-  python run.py                       # opens http://localhost:8765 in your browser
+  python run.py                       # game: pick arena, robots and drivers for P1 / P2, then fight (http://localhost:8765)
+  python run.py --tuning              # the tuning panel: our robot vs the opponent, stats per logic mode
   python run.py --viewer              # also open MuJoCo's native viewer for the starting model (macOS: `mjpython run.py --viewer`)
                                       # (the browser panel has its own 3D view that follows robot / arena changes)
   python run.py --config tuned.json   # start from saved settings
@@ -26,6 +27,8 @@ def main():
     ap.add_argument("--config", help="settings JSON to start from")
     ap.add_argument("--viewer", action="store_true", help="also open MuJoCo's native viewer (starting model only)")
     ap.add_argument("--no-browser", action="store_true", help="don't open a browser tab")
+    ap.add_argument("--tuning", action="store_true",
+                    help="open the tuning panel (our robot vs the opponent, as before) instead of the game's start screen")
     a = ap.parse_args()
 
     if a.viewer and sys.platform == "darwin" and not under_mjpython():
@@ -33,16 +36,18 @@ def main():
               "(mjpython comes with `pip install mujoco`.) Continuing with the browser panel only.\n", flush=True)
         a.viewer = False
 
-    cfg = json.load(open(a.config)) if a.config else None
+    cfg = json.load(open(a.config)) if a.config else {}
+    if not a.tuning:
+        cfg["randomSpawn"] = False          # the game starts both robots in their painted corners (the checkbox can change it)
     print("Building model and calibrating drive...", flush=True)
     sim = Sim(cfg)
     print(f"Calibrated {sim.hspec['name']} (weapon at {sim.P['hWpn']:.0%}): top speed {sim.P['calSpeed']:.1f} ft/s, "
           f"spin {sim.P['calSpin']:.0f} deg/s")
-    runner = Runner(sim)
+    runner = Runner(sim, ui="tuning" if a.tuning else "game")
     runner.start()
     url = f"http://{a.host}:{a.port}"
     httpd = serve(runner, a.host, a.port)
-    print(f"Control panel: {url}   (Ctrl+C to quit)", flush=True)
+    print(f"{'Tuning panel' if a.tuning else 'Game'}: {url}   (Ctrl+C to quit)", flush=True)
     if not a.no_browser:
         webbrowser.open(url)
 

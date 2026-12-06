@@ -58,7 +58,8 @@ docs and `INSTALL.md` for setup. The longer write-ups are in `docs/reports/`.
 
 ```bash
 pip install -r requirements.txt          # mujoco, numpy, scipy, trimesh
-python run.py                            # panel at http://127.0.0.1:8765
+python run.py                            # game at http://127.0.0.1:8765 (start screen: arena, P1 / P2 robots + drivers)
+python run.py --tuning                   # the tuning panel (ours vs opponent, stats per mode), as before Dec 6 2026
 python run.py --config presets/bink_pn_tuned.json
 python -m hueysim.bench --scen bink:turret,box3:evade --secs 30 --seeds 2 --jobs 4
 python -m hueysim.tune --mode pn --budget 60 --jobs 4 --out tuned.json
@@ -79,18 +80,18 @@ On macOS the native `--viewer` needs `mjpython`. The browser 3D view (V key) rep
 ## 3. Repository map
 
 ```
-run.py                      entry: builds Sim, starts Runner thread + HTTP server, optional native viewer
+run.py                      entry: builds Sim, starts Runner thread + HTTP server (ui "game" default / "tuning" with --tuning), optional native viewer
 hueysim/
   params.py                 every slider (SPEC): key, type, range, default, apply:"reset" (rebuild) vs live
                             + per-slot physics sliders generated from model.SLOT_KEYS; legacy-key upgrade()
   model.py                  robot registry (models/robots/*/robot.json), ARENAS, motor/weapon math,
                             MJCF builder build_xml(P), outline() for 2D drawing, weapon_u() throttle map
   sim.py                    Sim: build/apply_live/calibrate, camera model, control tick, contact scoring,
-                            hit/flip/energy stats, adaptive timestep, snapshot() for the UI
+                            hit/flip/energy stats, adaptive timestep, snapshot() for the UI; drivers for both slots
   damage.py                 weapon bite (impulse per tooth catch) + damage (hit points, wheels, KO)
   control.py                Python port of the team's ram_ram (PID, Estimator, Ram: legacy/pn/intercept)
   opponents.py              scripted opponents + keyboard_command() (PVP-aware)
-  server.py                 stdlib ThreadingHTTPServer: UI, /state, /param, /keys, /action, /config,
+  server.py                 stdlib ThreadingHTTPServer: UI, /state, /param, /keys, /action, /config, /match, /robots,
                             /scene, /mesh/<id>, /floor/<png>, /vendor/<js>
   bench.py                  headless scenario evaluation (points/min), sweeps
   tune.py                   gain search (Optuna TPE default / random), resume from log, --validate-only, --profile
@@ -792,6 +793,31 @@ INSTALL.md, README.md, requirements*.txt
 - **Snapshots:** each one includes per-robot 2D outlines (2D convex hulls of the collision hulls,
   cached per robot), so new robots draw correctly with no UI code changes.
 - **Old settings files** (single global physics keys, `oppType`) still load via `params.upgrade()`.
+
+- **Game UI (default, Dec 6 2026; Aaron's ask):** `python run.py` opens a game; `--tuning` gives the panel as it was.
+  The UI mode is page-only (`Runner.ui`, `/spec` "ui"): the Sim, bench and tune are unchanged (verified: bench JSON
+  byte-identical before/after on 3 lb and 12 lb scenarios).
+  - Start screen over the frame: arena buttons, P1 / P2 robot (grouped by the arena's class; changing class swaps to
+    `CLASS_DEFAULT` bink/bink or benny/apollo), top-down previews at one shared scale (`/robots` → `Sim._draw_geom`),
+    driver (Human / AI / Script). FIGHT or Enter → `POST /match` (sets only the keys that changed, via `set_param`, so
+    robot specs, scoring and PN profiles load; resets stats + damage; stays paused) → 3-2-1 countdown → `play`.
+    The server starts paused in game mode; Esc reopens the menu (`hold`), Esc again resumes.
+  - P1 / P2 naming: `GAME_LABELS` / `gameSec()` relabel the same SPEC sliders; event labels go through `GAME_EVENTS`
+    (sim labels stay "ours"-relative). Points/stats are still P1's side.
+  - Health bars: small kJ bars at the top centre of the frame, meeting in the middle (HTML overlay, so 2D and 3D; kept
+    off the start corners), fade while a robot is under them (2D). KO banner "P1 WINS" etc.; Enter = rematch (reset +
+    countdown; a KO repairs both).
+  - Spawns: the game forces `randomSpawn` off at startup (run.py; the checkbox can turn it back on). Fixed spawns put
+    each footprint centre on the incentre of its painted start triangle (`ARENAS[...]["corner_legs"]`, measured from
+    the floor textures: 3 lb pink 1.95 ft, teal 1.5 ft; 12 lb both 3.9 ft), pushed out along the diagonal only if the
+    robot at 45 degrees would touch a wall (`Sim._corner_offset`). Before this the fixed spawn was 120 px from each
+    wall, outside the triangles. Bench / tune always use random spawns, so they're unaffected.
+- **Drivers are symmetric** (`Sim.driver(sl)`): `mode` (slot h) = AI_MODES | manual | SCRIPTS; `opp` (slot o) =
+  keyboard | SCRIPTS | AI_MODES. A scripted h uses its own `OpponentBrain` with the robots swapped (`_sample_other`).
+  An AI o gets its own `Ram` (`ram_o`, made on first use) seeing `camera_bots(sl="o")`, and reads params through a
+  `ChainMap`: its mode, its own calibration (`calibrate("o")` → `self.ocal`, redone at reset when its inputs change;
+  always on, regardless of autoCal) and, if `pnProfiles`, its robot + arena PN profile; everything else = the sliders.
+  Nothing extra runs when o is scripted (the training case).
 
 ---------------------------------------------------------------------------------------------------
 

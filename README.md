@@ -1,10 +1,9 @@
 # NHRL MuJoCo guidance sim
 
 Any two robots from `models/robots/` fight in an NHRL cage in MuJoCo: the 8×8 ft 3 lb cage
-or the 16×16 ft cage used for 12 lb (and 30 lb). Our robot runs your control logic
-(`ram_ram` port, PN + pointing, intercept) through the same camera model as the real
-pipeline, or you drive it yourself. The opponent is driven by you or a script. Every value
-is a slider.
+or the 16×16 ft cage used for 12 lb (and 30 lb). Either robot can be driven by the team's
+control logic (`ram_ram` port, PN + pointing, intercept) through the same camera model as the
+real pipeline, by you (keyboard or RC transmitter), or by a script. Every value is a slider.
 
 New to the project (person or Claude)? Read `CLAUDE.md` first: it records the design decisions,
 conventions, measured results and open questions. Longer write-ups are in `docs/reports/`, and the
@@ -14,8 +13,24 @@ original browser-only kinematic sandbox is in `html_sandbox/`.
 
 ```bash
 pip install -r requirements.txt   # Python 3.10+; full steps in INSTALL.md
-python run.py                     # control panel at http://127.0.0.1:8765
+python run.py                     # the game, at http://127.0.0.1:8765
+python run.py --tuning            # the tuning panel (our robot vs the opponent, stats per logic mode)
 ```
+
+**Game (default).** A start screen over the arena picks the cage, the **P1** and **P2** robots
+(top-down previews at the same scale) and each one's driver: **Human** (keyboard / RC
+controller), **AI** (current `ram_ram`, PN + pointing, intercept) or a **script** (still, turret,
+advance, juke, jink, evade, orbit). FIGHT (or Enter) builds the arena, counts down 3-2-1 and starts.
+Both robots start in their painted corners (pink / teal), facing the centre. Each robot's hit
+points show as a small **kJ health bar** at the top centre of the frame (it fades when a robot
+drives under it); a knockout shows who won, Enter is a rematch and Esc reopens the menu. The
+side panel is the same set of sliders, named for P1 / P2. Points and stats are still counted from
+P1's side. An AI-driven P2 calibrates its own speed and spin, and uses its own robot's PN profile
+(`presets/pn/<robot>_<arena>.json`) if there is one, else the PN sliders.
+
+**Tuning (`--tuning`).** The panel as it was: runs at once, "our robot" vs "the opponent",
+stats per logic mode. The extra driver choices are there too. Benchmarks and tuning
+(`hueysim.bench`, `hueysim.tune`) don't depend on the UI mode and give the same numbers as before.
 
 The panel has a **2D top-down** view and a **3D view** (button or V key). The 3D view
 follows robot and arena changes. `--viewer` still opens MuJoCo's native window
@@ -24,11 +39,13 @@ you change robot or arena, because relaunching it in the same process crashes on
 
 **Driving**
 
-| Setup | Our robot (grey, pink corner) | Opponent (blue, teal corner) |
+| Setup | Our robot / P1 (grey, pink corner) | Opponent / P2 (blue, teal corner) |
 | --- | --- | --- |
-| Opponent driver = You | your logic | arrows / WASD, Shift = half power, Q / E = weapon −/+, Z / C = flywheel −/+ |
-| **PVP**: Our logic = Manual and Opponent driver = You | WASD, Left Shift, Q / E weapon, Z / C flywheel | arrows, Right Shift, `,` / `.` weapon, `[` / `]` flywheel |
-| Our logic = Manual, scripted opponent | arrows / WASD, Shift, Q / E, Z / C | script |
+| Opponent driver = You (P2 = Human) | your logic | arrows / WASD, Shift = half power, Q / E = weapon −/+, Z / C = flywheel −/+ |
+| **PVP**: both Human (Our logic = Manual, Opponent driver = You) | WASD, Left Shift, Q / E weapon, Z / C flywheel | arrows, Right Shift, `,` / `.` weapon, `[` / `]` flywheel |
+| Our logic = Manual (P1 = Human), AI or scripted opponent | arrows / WASD, Shift, Q / E, Z / C | AI or script |
+
+With no human driver, Q / E and Z / C adjust the opponent's (P2's) weapon and flywheel.
 
 On an **arm robot** (Mommy Issues) the weapon setting is a servo position instead of a power:
 E moves the arm back, Q moves it forward (see [Mommy Issues](#mommy-issues)).
@@ -40,10 +57,10 @@ HUD shows the flywheel rpm and how much of the weapon's gyro it cancels right no
 **Upside down:** our autonomous modes (legacy, PN, intercept) use inverted drive when the robot
 is upside down. Seen from above, an inverted robot's throttle runs backwards while its turning
 doesn't, so the left/right outputs are swapped and negated: (L, R) → (−R, −L). The flip signal is
-taken as perfect, as with the team's IMU + image check (toggle: **Inverted drive**). Scripted
-opponents do the same. Keyboard and controller driving stay raw.
+taken as perfect, as with the team's IMU + image check (toggle: **Inverted drive**). This holds
+for the AI on either robot; scripts always do it. Keyboard and controller driving stay raw.
 
-Space pauses, Enter resets the round. **Save settings / Load settings** export and import
+Space pauses, Enter resets the round (in the game: with a countdown), Esc opens the game's menu. **Save settings / Load settings** export and import
 JSON; `python run.py --config file.json` starts from one. Settings files saved before the
 robot roster existed still load: the old single set of physics keys is applied to both robots.
 
@@ -412,7 +429,7 @@ It prints each candidate's fresh-seed mean ± SE and per-opponent scores, writes
 ## Files
 
 ```
-run.py                   start the panel (+ optional native viewer)
+run.py                   start the game (default) or the tuning panel (--tuning), + optional native viewer
 hueysim/params.py        every slider: range, default, live vs on-reset
 hueysim/model.py         robot registry, arenas, MJCF builder, motor/ESC/battery model
 hueysim/control.py       ram_ram port + PN + intercept + estimator
@@ -420,7 +437,7 @@ hueysim/opponents.py     keyboard + scripted opponents
 hueysim/sim.py           physics loop, adaptive timestep, camera model, hit stats, calibration
 hueysim/damage.py        weapon bite impulses + hit points / wheel damage / KOs
 hueysim/server.py        real-time runner + HTTP API for the panel
-hueysim/web/index.html   the control panel (2D canvas + three.js 3D view)
+hueysim/web/index.html   the panel: game start screen + health bars, or the tuning panel (2D canvas + three.js 3D view)
 hueysim/web/vendor/      three.js 0.170 (MIT), served locally so it works offline
 models/robots/<id>/      one robot.json per robot
 hueysim/bench.py         headless scenario scoring (points/min), scenario sets per arena

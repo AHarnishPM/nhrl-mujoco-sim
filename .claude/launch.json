@@ -6,6 +6,12 @@
       "runtimeExecutable": "python3",
       "runtimeArgs": ["run.py", "--port", "8777", "--no-browser"],
       "port": 8777
+    },
+    {
+      "name": "tuning-8778",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": ["run.py", "--tuning", "--port", "8778", "--no-browser"],
+      "port": 8778
     }
   ]
 }
