@@ -55,6 +55,8 @@ SPEC: list[dict] = [
      "options": AI_DRIVERS + [["manual", "Manual: you drive it (WASD; PVP)"]] + SCRIPT_DRIVERS},
     {"key": "opp", "type": "select", "label": "Opponent driver", "default": "keyboard",
      "options": [["keyboard", "You (arrows; WASD too unless PVP)"]] + SCRIPT_DRIVERS + AI_DRIVERS},
+    {"key": "keyRamp", "type": "float", "label": "Keyboard throttle ramp: seconds from 0 to full (and back), like moving a stick; 0 = instant", "min": 0, "max": 2, "step": 0.05, "default": 0.75},
+    {"key": "keyTurnRamp", "type": "float", "label": "Keyboard steering ramp: seconds from 0 to full turn; 0 = instant", "min": 0, "max": 1, "step": 0.05, "default": 0.0},
     {"sec": "Weapons"},
     {"key": "hWpn", "type": "float", "label": "Our robot: weapon power (Q / E); arm robots: servo position (0 = forward round under, 1 = back); Nardo lifter: 0 = stowed, 1 = raised", "min": 0, "max": 1, "step": 0.05, "default": 0.5},
     {"key": "oWpn", "type": "float", "label": "Opponent: weapon power (Q / E, or , / . in PVP); arm robots: servo position", "min": 0, "max": 1, "step": 0.05, "default": 0.5},

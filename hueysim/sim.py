@@ -20,7 +20,7 @@ from . import tires as T
 from . import control as C
 from . import damage as DMG
 from .control import ARENA, DEG, Ram, wrap_pi
-from .opponents import OpponentBrain, keyboard_command
+from .opponents import OpponentBrain, keyboard_axes
 from .params import RESET_KEYS, merged, pn_profile
 
 REC_DT = 0.001                  # history / opponent-update period (s)
@@ -64,6 +64,7 @@ class Sim:
         self.keys: set[str] = set()
         self.remote: dict = {}     # online guest page id -> (held keys, wall time): the guest drives P2 (run.py --online)
         self._remote_keys = None   # this step's union of the guests' keys (None: no guest, P2's keys are the host's)
+        self.kb: dict = {"h": [0.0, 0.0], "o": [0.0, 0.0]}   # keyboard (speed, turn) after the ramp, per slot
         self.pad: dict = {"h": None, "o": None}    # analog drive from a USB RC transmitter: (left, right, wall time)
         self.events: list[dict] = []
         self._built_sig = None
@@ -363,6 +364,7 @@ class Sim:
             self._make_ai_o()
         self.cmd = {"left": 0.0, "right": 0.0, "speed": 0.0, "turn": 0.0}
         self.opp_cmd = (0.0, 0.0)
+        self.kb = {"h": [0.0, 0.0], "o": [0.0, 0.0]}
         self.bots = None
         self.next_ctrl = self.t
         self.round_start = self.t
@@ -678,6 +680,28 @@ class Sim:
         err = M.arm_target(spec, w) - float(d.qpos[self.wqadr[sl]])
         return max(-1.0, min(1.0, err / math.radians(spec["weapon"]["servo"]["band_deg"])))
 
+    def key_drive(self, slot: str, keys: set, which: str, shift: str) -> tuple[float, float]:
+        """Keyboard arcade drive with a stick-like ramp: keys jump 0 <-> 100% at once, which a driver's thumb
+        doesn't (slamming to zero locks the wheels and the weapon gyro turns the skid, e.g. Apollo at 60%).
+        keyRamp / keyTurnRamp = seconds for 0 -> full; 0 = instant. Called once per record period (REC_DT)."""
+        st = self.kb[slot]
+        for i, (target, ramp) in enumerate(zip(keyboard_axes(keys, which, shift),
+                                                (self.P["keyRamp"], self.P["keyTurnRamp"]))):
+            if ramp <= 0:
+                st[i] = target
+            else:
+                lim = REC_DT / ramp
+                st[i] += max(-lim, min(lim, target - st[i]))
+        return C.mix_speed_turn(st[0], st[1])
+
+    def pad_or_keys(self, slot: str, keys: set, which: str, shift: str) -> tuple[float, float]:
+        """A controller on this slot wins; else the (ramped) keyboard. The ramp picks up from the pad's command."""
+        p = self.pad_command(slot)
+        if p is not None:
+            self.kb[slot] = [(p[0] + p[1]) / 2, (p[1] - p[0]) / 2]
+            return p
+        return self.key_drive(slot, keys, which, shift)
+
     def pad_command(self, slot: str):
         """(left, right) from a controller on this slot, (0, 0) if it went quiet, None if there is none."""
         p = self.pad.get(slot)
@@ -764,8 +788,8 @@ class Sim:
                 self.next_ctrl += 1.0 / P["fps"]
                 self._control_tick()
             if P["mode"] == "manual":       # you drive our robot: controller, else WASD (+ arrows unless the opponent is also on keys)
-                l, r = self.pad_command("h") or keyboard_command(self.keys, "wasd" if self.pvp() else "both",
-                                                                  "shiftleft" if self.pvp() else "shift")
+                l, r = self.pad_or_keys("h", self.keys, "wasd" if self.pvp() else "both",
+                                        "shiftleft" if self.pvp() else "shift")
                 self.cmd = {"left": l, "right": r, "speed": (l + r) / 2, "turn": (r - l) / 2}
             elif P["mode"] in SCRIPTS:      # a scripted behaviour drives our robot, aiming at the opponent
                 l, r = self.brain_h.command(P["mode"], self.t, self.O, self.H, self._sample_other, self.keys)
@@ -774,9 +798,9 @@ class Sim:
                 self.cmd = {"left": l, "right": r, "speed": (l + r) / 2, "turn": (r - l) / 2}
             if P["opp"] == "keyboard":       # an online guest's keys, else this keyboard's arrows (PVP) or all of it
                 rk = self._remote_keys
-                self.opp_cmd = self.pad_command("o") or keyboard_command(self.keys if rk is None else rk,
-                                                                          "arrows" if self.pvp() else "both",
-                                                                          "shiftright" if self.pvp() else "shift")
+                self.opp_cmd = self.pad_or_keys("o", self.keys if rk is None else rk,
+                                                "arrows" if self.pvp() else "both",
+                                                "shiftright" if self.pvp() else "shift")
             elif P["opp"] in AI_MODES:
                 if self.ram_o is None:
                     self._make_ai_o()

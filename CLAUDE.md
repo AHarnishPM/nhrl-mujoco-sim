@@ -806,6 +806,14 @@ INSTALL.md, README.md, requirements*.txt
   - Flywheel: Z/C adjust the robot you drive (ours in Manual, else the opponent); `[`/`]` = opponent.
   - Arm robots: the same keys nudge the servo position (E = back/up, Q = forward/down).
   - Shift keys are sent as `shiftleft` / `shiftright` (from `e.code`).
+  - **Keyboard ramp** (Dec 6 2026; Aaron: drivers ease off a stick, keys slam 100 → 0): `keyRamp` (default 0.75 s, Aaron's pick, 0 → full
+    and back) and `keyTurnRamp` (default 0 = instant) slew the keyboard's (speed, turn) per slot before mixing (`Sim.key_drive`,
+    state `Sim.kb`, zeroed at round reset). RC pads are never ramped; the ramp picks up from the pad's command when it hands back.
+    Why: a 0-throttle release is a full short-circuit brake, all four wheels skid, and the weapon gyro turns the skid (Apollo at 60%:
+    −80…−90° within 0.4 s from 12–17 ft/s, ramp 0; about −20…−30° with ramp 0.75; −2…−5° with ramp 1.0). Real physics, not a bug: weapon off ~−15°, a symmetric
+    robot turns either way, the opposite spin turns on acceleration instead, MuJoCo 3.7 the same. AM32 firmware (read Dec 6 2026):
+    braking is not current-limited (drive only), so the real brake is if anything stronger than the sim's (capped at `ilim`);
+    the throttle-down ramp in the ESC is milliseconds; in bidirectional mode reversal waits until the motor has slowed.
 - **RC transmitters** (FS-i6X via USB / FS-SM100, X-Lite S/Pro as an OpenTX USB joystick):
   - Read in `index.html` with the browser Gamepad API (poll every 20 ms).
   - Mapping: per robot slot, arcade (thr + steering, steering + = right) or tank / radio-mixed

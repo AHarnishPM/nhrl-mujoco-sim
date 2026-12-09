@@ -52,6 +52,11 @@ you change robot or arena, because relaunching it in the same process crashes on
 
 With no human driver, Q / E and Z / C adjust the opponent's (P2's) weapon and flywheel.
 
+Keyboard throttle ramps like a stick: by default it takes 0.75 s to go from 0 to full and back
+(**Keyboard throttle ramp** in Arena & robots; 0 = instant, as before). Releasing a key at once locks the
+wheels, and on a spinner the weapon gyro turns that skid round by up to 90° (Apollo at 60% weapon). Real
+drivers let off more gently. Steering has its own ramp, instant by default. An RC transmitter is never ramped.
+
 On an **arm robot** (Mommy Issues) the weapon setting is a servo position instead of a power:
 E moves the arm back, Q moves it forward (see [Mommy Issues](#mommy-issues)).
 

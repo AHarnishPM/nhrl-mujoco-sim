@@ -18,6 +18,11 @@ BODY_R = 30.0  # rough opponent radius in px, for wall avoidance
 def keyboard_command(keys: set, which: str = "both", shift: str = "shift") -> tuple[float, float]:
     """Arcade drive from held keys. which: 'wasd', 'arrows' or 'both'. shift: key name that halves power
     ('shift' = either shift key; 'shiftleft' / 'shiftright' for one side in PVP)."""
+    return mix_speed_turn(*keyboard_axes(keys, which, shift))
+
+
+def keyboard_axes(keys: set, which: str = "both", shift: str = "shift") -> tuple[float, float]:
+    """(speed, turn) in [-1, 1] from held keys, before mixing (see keyboard_command)."""
     use_w = which in ("wasd", "both")
     use_a = which in ("arrows", "both")
     up = (use_a and "arrowup" in keys) or (use_w and "w" in keys)
@@ -30,7 +35,7 @@ def keyboard_command(keys: set, which: str = "both", shift: str = "shift") -> tu
     if held:
         speed *= 0.5
         turn *= 0.5
-    return mix_speed_turn(speed, turn)
+    return speed, turn
 
 
 class OpponentBrain:
