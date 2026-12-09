@@ -894,7 +894,10 @@ INSTALL.md, README.md, requirements*.txt
   Nothing extra runs when o is scripted (the training case).
 
 - **Packaged app (Dec 6 2026, Aaron's ask):** `packaging/` (PyInstaller spec, `build.py`, `requirements-app.txt`, README) +
-  `.github/workflows/build-apps.yml` (macOS Apple Silicon / Intel + Windows; push a `v*` tag → GitHub Release). `run.py --app`
+  `.github/workflows/build-apps.yml` (macOS Apple Silicon / Intel + Windows + Linux x86-64; push a `v*` tag → GitHub Release).
+  Linux (Dec 9 2026, Aaron's ask): built in the `python:3.13-bullseye` container (glibc 2.31; a PyInstaller build needs glibc ≥ the
+  build machine's; the wheels need ≥ 2.27), shipped as a `.tar.gz` (keeps the executable bit), log in `~/.local/state/nhrl-sim`.
+  CI-tested only (no Linux machine; Docker needs more disk than the Mac has free). `run.py --app`
   (automatic when frozen): loading page from a stub server before mujoco is imported, free port, reopens the page if already
   running, log + cwd in `~/Library/Logs/NHRL Sim` / `%LOCALAPPDATA%\NHRL Sim`, Quit button (`/action quit`, app only), quits when
   the last page id unregisters (`/hb?id=`, `/bye?id=`, `Runner.pages`). macOS app has no Dock icon (`LSUIElement`). Builds pin

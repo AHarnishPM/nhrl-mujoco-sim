@@ -1,6 +1,7 @@
 # PyInstaller spec for the double-clickable NHRL Sim app. Build with `python packaging/build.py` (it calls this).
 #   macOS:   dist/NHRL Sim.app   (no Dock icon or terminal: the browser page is the app; Quit button in the page)
 #   Windows: dist/NHRL Sim/NHRL Sim.exe + _internal/   (a console window shows progress; closing it quits)
+#   Linux:   dist/NHRL Sim/NHRL Sim + _internal/   (run from a terminal, or double-click: then it logs to ~/.local/state/nhrl-sim)
 # Builds for the OS and CPU it runs on only: CI (.github/workflows/build-apps.yml) builds each platform.
 import os
 import pathlib
@@ -48,7 +49,7 @@ exe = EXE(
     [],
     exclude_binaries=True,
     name=NAME,
-    console=not mac,             # Windows: keep the console (progress + close-to-quit); macOS: a .app with no terminal
+    console=not mac,             # Windows: keep the console (progress + close-to-quit); macOS: a .app with no terminal; Linux: no effect
     argv_emulation=False,
     upx=False,
 )

@@ -6,7 +6,7 @@
     python packaging/build.py --smoke-test
 
 Output: dist/NHRL-Sim-<version>-<platform>.zip (contains "NHRL Sim.app" on macOS, a "NHRL Sim" folder on Windows,
-plus "HOW TO RUN.txt"). Build in a clean venv: anything else installed (matplotlib, PIL, ...) can end up in the bundle.
+plus "HOW TO RUN.txt"); on Linux a .tar.gz of the "NHRL Sim" folder (keeps the executable bit and symlinks). Build in a clean venv: anything else installed (matplotlib, PIL, ...) can end up in the bundle.
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import time
 import urllib.error
 import urllib.request
@@ -69,6 +70,26 @@ Keyboard: WASD/arrows drive, Q/E weapon, Space pause, Enter fight/reset, V 2D/3D
 Play online: press "Host online game" in the side panel and send your friend the link it shows (they open it in
 their browser and drive P2). On the same Wi-Fi the network link works; from anywhere, both install Tailscale (free,
 tailscale.com) and join the same tailnet. If Windows Firewall asks about NHRL Sim, allow it on private networks.
+""",
+    "linux": """NHRL Robot Combat Sim (Linux, x86-64)
+=====================================
+
+Runs on most desktop distributions from about 2020 on (glibc 2.31 or newer: Ubuntu 20.04+, Debian 11+, Fedora 32+ ...).
+
+1. Extract it:   tar xzf NHRL-Sim-*-linux-x86_64.tar.gz
+2. Run it:       "./NHRL Sim/NHRL Sim"
+   (or double-click "NHRL Sim" inside the folder, if your file manager runs programs).
+   Your browser opens with a loading page, then the game's start screen (a few seconds).
+
+To quit: press Quit in the page, press Ctrl+C in the terminal, or just close the browser tab (the sim stops by itself
+a few seconds later). Keep the "_internal" folder next to the program.
+Started without a terminal, it logs to ~/.local/state/nhrl-sim/nhrl-sim.log.
+If no browser opens, open the address the terminal prints (http://127.0.0.1:8765 or the next free port).
+Keyboard: WASD/arrows drive, Q/E weapon, Space pause, Enter fight/reset, V 2D/3D, Esc menu.
+
+Play online: press "Host online game" in the side panel and send your friend the link it shows (they open it in
+their browser and drive P2). On the same Wi-Fi the network link works; from anywhere, both install Tailscale (free,
+tailscale.com) and join the same tailnet. If you run a firewall (ufw, firewalld), allow the port the page shows.
 """,
 }
 
@@ -196,11 +217,18 @@ def smoke_online(req, base: str):
 
 
 def zip_it(target: pathlib.Path, ver: str) -> pathlib.Path:
-    out = DIST / f"NHRL-Sim-{ver}-{platform_tag()}.zip"
+    linux = sys.platform.startswith("linux")
+    out = DIST / f"NHRL-Sim-{ver}-{platform_tag()}{'.tar.gz' if linux else '.zip'}"
     out.unlink(missing_ok=True)
     readme = DIST / "HOW TO RUN.txt"
-    readme.write_text(HOW_TO_RUN.get(sys.platform, HOW_TO_RUN["win32"]), encoding="utf-8")
-    if sys.platform == "darwin":
+    readme.write_text(HOW_TO_RUN["linux" if linux else sys.platform if sys.platform in HOW_TO_RUN else "win32"],
+                      encoding="utf-8")
+    if linux:
+        # tar keeps the executable bit and any symlinks PyInstaller made (zip files lose them with some extractors)
+        with tarfile.open(out, "w:gz", compresslevel=6) as t:
+            t.add(target, target.name)
+            t.add(readme, readme.name)
+    elif sys.platform == "darwin":
         # ditto keeps the bundle's symlinks and code signature intact (zipfile would break the signature)
         stage = DIST / "zip-stage"
         shutil.rmtree(stage, ignore_errors=True)
