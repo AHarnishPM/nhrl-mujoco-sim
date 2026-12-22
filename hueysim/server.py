@@ -28,8 +28,9 @@ SUB_DT = 0.002
 STREAM_HZ = 60           # /stream: state frames per second
 STATS_EVERY = 0.25       # s between the stats table in the stream (it's ~3 KB and the page redraws it at 4 Hz)
 GUEST_PARAMS = {"oWpn", "oFly"}     # the only sliders an online guest may change: P2's weapon and flywheel power
-GUEST_ACTIONS = {"menu", "menuClose", "play", "hold", "pause", "reset", "countdown"}    # the game's flow; not stats / repair / quit
+GUEST_ACTIONS = {"menu", "menuClose", "play", "hold", "pause", "reset", "countdown", "skipIntro"}    # the game's flow; not stats / repair / quit
 COUNTDOWN_S = 1.95       # the start screen's 3-2-1: three 0.65 s counts, then FIGHT
+INTRO_S = (2.8, 2.8, 1.6)    # ... with the fighter intro (param `intro`): 3 = P2 (blue) close-up, 2 = P1 (pink corner), 1 = back to the full view
 PROXY_HEADERS = ("x-forwarded-for", "forwarded", "x-real-ip", "cf-connecting-ip", "true-client-ip")
 COOKIE = "nhrl_join"
 
@@ -61,6 +62,8 @@ class Runner:
         self.online_ctl = None            # run.py's OnlineHost: starts / stops hosting from the page's button
         self.countdown_end = None         # wall time the 3-2-1 reaches FIGHT and the match starts (every page shows it)
         self.countdown_go = False         # the countdown still has to unpause the sim
+        self.intro = None                 # {"id", "len"}: from a new match until FIGHT, if it opens with the fighter intro
+        self.intro_id = 0                 # (set before the countdown, so every page can load the 3D scene first)
         self.menu_by = None               # 'host' / 'guest': who opened the start screen
         self.menu_open = False            # the start screen is shared: open on every page while this is set
         self.menu_was_running = False     # the match was running when the menu opened (closing it resumes)
@@ -78,7 +81,7 @@ class Runner:
             dt, last = min(now - last, 0.1), now
             with self.lock:
                 if self.countdown_go and time.time() >= self.countdown_end:
-                    self.countdown_go, self.paused = False, False
+                    self.countdown_go, self.paused, self.intro = False, False, None
                 if not self.paused:
                     acc = min(acc + dt * self.sim.P["simSpeed"], 0.1)
                     n = int(acc / SUB_DT)
@@ -149,6 +152,9 @@ class Runner:
             self.sim.damage.repair()
             self.sim.reset_round()            # rebuilds the model and calibrates if a robot / arena changed
             self.paused = True
+            if self.sim.P["intro"]:
+                self.intro_id += 1
+                self.intro = {"id": self.intro_id, "len": INTRO_S}
             return dict(self.sim.P)
 
     def robots(self):
@@ -173,7 +179,8 @@ class Runner:
                 if m.geom_group[g] > 2 or rgba[3] == 0 or m.geom_type[g] == 0:   # skip hidden + floor plane
                     continue
                 geoms.append({"id": g, "type": int(m.geom_type[g]), "size": m.geom_size[g].tolist(),
-                              "rgba": rgba.tolist(), "mesh": int(m.geom_dataid[g])})
+                              "rgba": rgba.tolist(), "mesh": int(m.geom_dataid[g]),
+                              "bot": {"huey": "h", "opp": "o"}.get(m.body(m.body_rootid[m.geom_bodyid[g]]).name)})
             sim.view_geoms = np.array([x["id"] for x in geoms], dtype=int)
             sim.view_version = sim.model_version
             ar = M.ARENAS[sim.P["arena"]]
@@ -219,7 +226,7 @@ class Runner:
             if name in ("menu", "play", "countdown", "hold", "pause"):
                 self.countdown_go = False         # any of these replaces a running 3-2-1
                 if name != "countdown":
-                    self.countdown_end = None
+                    self.countdown_end = self.intro = None
             if name in ("play", "countdown"):
                 self.menu_by, self.menu_open = None, False
             if name == "reset":
@@ -242,8 +249,11 @@ class Runner:
                 self.close_menu()
             elif name == "countdown":         # 3-2-1, then the sim starts by itself (so it doesn't matter whose page asked)
                 self.paused = True
-                self.countdown_end = time.time() + COUNTDOWN_S
+                self.countdown_end = time.time() + (sum(self.intro["len"]) if self.intro else COUNTDOWN_S)
                 self.countdown_go = True
+            elif name == "skipIntro":         # straight to the plain 3-2-1
+                if self.intro and self.countdown_go:
+                    self.intro, self.countdown_end = None, time.time() + COUNTDOWN_S
             elif name == "recalibrate":
                 self.sim.calibrate()
             elif name == "quit" and self.app:
@@ -274,6 +284,7 @@ class Runner:
             s["paused"] = self.paused
             cd = None if self.countdown_end is None else self.countdown_end - time.time()
             s["cd"] = cd if cd is not None and cd > -0.7 else None     # s to FIGHT (negative: FIGHT is showing)
+            s["intro"] = self.intro
             s["menu"] = {"open": self.menu_open, "by": self.menu_by, "sel": self.lobby, "v": self.lobby_v}
             s["thr"] = {k: self.sim.P[k] for k in ("hWpn", "oWpn", "hFly", "oFly")}   # weapon throttles (a guest's page reads them here)
             if with_poses:

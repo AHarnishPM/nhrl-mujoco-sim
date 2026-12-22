@@ -797,7 +797,7 @@ INSTALL.md, README.md, requirements*.txt
 
 ## 10. UI / server notes
 
-- **Panel layout (Aaron's order, most-used first):** buttons + HUD stay on top; every section is a
+- **Panel layout in `--tuning` (Aaron's order, most-used first; the game UI groups them, see below):** buttons + HUD stay on top; every section is a
   collapsible dropdown, closed by default except the first. Order: Arena & robots → Controllers (USB RC)
   → Weapons → Weapon bite & damage → Logic options & PID → PN → Intercept → Estimation → Scoring → Stats → physics sections →
   Contact / step / camera / Sim → Keys & help. SPEC order sets the generated ones; `buildControls()`
@@ -865,6 +865,16 @@ INSTALL.md, README.md, requirements*.txt
     the floor textures: 3 lb pink 1.95 ft, teal 1.5 ft; 12 lb both 3.9 ft), pushed out along the diagonal only if the
     robot at 45 degrees would touch a wall (`Sim._corner_offset`). Before this the fixed spawn was 120 px from each
     wall, outside the triangles. Bench / tune always use random spawns, so they're unaffected.
+  - **Fighter intro (Dec 22 2026, Aaron's ask; param `intro`, default on, game UI only: SPEC `"ui": "game"`):** the 3-2-1 of a new match
+    (FIGHT) runs `INTRO_S` = 2.8 / 2.8 / 1.6 s: 3 = P2 close-up, 2 = P1 close-up (camera slides across the face, viewer's left to right,
+    moving in), 1 = pull back. Enter resets keep the short 3-2-1; Enter / Space skips (`skipIntro`, guests too). `Runner.intro`
+    {id, len} is set in `start_match`, before the countdown, so each page loads the 3D scene first (`introReady`, 8 s limit); snapshot `intro`.
+    In the 2D view the 3D canvas is laid over the 2D one just for the intro and dissolves into it. It has its own camera (`introCam`), so the
+    user's 3D view is never moved. Framing comes from the drawn meshes (`robotBox`; `/scene` geoms carry `bot`: h / o). No WebGL or a slow
+    link: the name cards run over the normal view.
+  - **Panels (Dec 22 2026, Aaron's ask):** Arena & robots, Controls (keyboard ramps + RC), Weapons, Game options (`GAME_OPTION_KEYS`), then
+    every other section inside "Developer Settings", then Keys & help. New SPEC sections land in Developer Settings by themselves
+    (`PLAYER_SECS`). `--tuning` keeps the flat list.
 - **Online multiplayer (Dec 6 2026, Aaron's ask; merged to main, in the packaged app):** hosting starts from the page's "Host
   online game" button (`POST /online {on}` → run.py `OnlineHost.set`: a second `serve()` on 0.0.0.0 at the next free port
   after the main one, which stays on localhost; "Stop hosting" shuts it, clears the token and the guests' keys) or at launch

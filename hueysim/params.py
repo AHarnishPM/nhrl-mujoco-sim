@@ -162,6 +162,7 @@ SPEC: list[dict] = [
     {"key": "ghost", "type": "bool", "label": "Show what the camera sees (latency + noise)", "default": True},
     {"key": "autoReset", "type": "bool", "label": "Auto-reset round after a hit", "default": False},
     {"key": "randomSpawn", "type": "bool", "label": "Random spawn positions", "default": True},
+    {"key": "intro", "type": "bool", "label": "Fighter intro: the camera shows off each robot during a match's 3-2-1", "default": True, "ui": "game"},   # game UI only
 ]
 
 DEFAULTS: dict = {s["key"]: s["default"] for s in SPEC if "key" in s}

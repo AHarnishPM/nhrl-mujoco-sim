@@ -26,10 +26,14 @@ all of them and puts them on a GitHub Release.
 (top-down previews at the same scale) and each one's driver: **Human** (keyboard / RC
 controller), **AI** (current `ram_ram`, PN + pointing, intercept) or a **script** (still, turret,
 advance, juke, jink, evade, orbit). FIGHT (or Enter) builds the arena, counts down 3-2-1 and starts.
+A new match opens with a **fighter intro** (about 7 s): a 3D close-up of P2 on "3", P1 on "2", each with a name
+card, then the camera pulls back to your view on "1". Enter or Space skips it, and the checkbox under FIGHT turns
+it off. Resetting a round (Enter) uses the short 3-2-1.
 Both robots start in their painted corners (pink / teal), facing the centre. Each robot's hit
 points show as a small **kJ health bar** at the top centre of the frame (it fades when a robot
 drives under it); a knockout shows who won, Enter is a rematch and Esc reopens the menu. The
-side panel is the same set of sliders, named for P1 / P2. Points and stats are still counted from
+side panel is the same set of sliders, named for P1 / P2: Arena & robots, Controls, Weapons and Game options
+are at the top, and everything else is inside **Developer Settings**. Points and stats are still counted from
 P1's side. An AI-driven P2 calibrates its own speed and spin, and uses its own robot's PN profile
 (`presets/pn/<robot>_<arena>.json`) if there is one, else the PN sliders.
 
@@ -53,7 +57,7 @@ you change robot or arena, because relaunching it in the same process crashes on
 With no human driver, Q / E and Z / C adjust the opponent's (P2's) weapon and flywheel.
 
 Keyboard throttle ramps like a stick: by default it takes 0.75 s to go from 0 to full and back
-(**Keyboard throttle ramp** in Arena & robots; 0 = instant, as before). Releasing a key at once locks the
+(**Keyboard throttle ramp** in Controls, or Arena & robots with `--tuning`; 0 = instant, as before). Releasing a key at once locks the
 wheels, and on a spinner the weapon gyro turns that skid round by up to 90° (Apollo at 60% weapon). Real
 drivers let off more gently. Steering has its own ramp, instant by default. An RC transmitter is never ramped.
 
@@ -77,7 +81,7 @@ robot roster existed still load: the old single set of physics keys is applied t
 ## Driving with an RC transmitter
 
 You can drive either robot with your real transmitter over USB, in the browser panel's
-**Controllers** section. It's been set up for:
+**Controls** panel (**Controllers** with `--tuning`). It's been set up for:
 
 - **FlySky FS-i6X:** plug in its USB cable, or an FS-SM100 simulator dongle in the trainer port.
 - **FrSky X-Lite S/Pro** (OpenTX/EdgeTX): plug in USB-C and pick **USB Joystick (HID)** on the
