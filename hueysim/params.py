@@ -43,7 +43,9 @@ def _slot_section(slot, title):
 AI_DRIVERS = [["legacy", "AI: current (ram_ram port)"], ["pn", "AI: PN + pointing"], ["intercept", "AI: intercept (lead pursuit)"]]
 SCRIPT_DRIVERS = [["still", "Script: stationary"], ["turret", "Script: turret (faces the other robot, holds still)"],
                   ["advance", "Script: faces the other robot + advances"], ["juke", "Script: faces it, jukes when it closes in"],
-                  ["jink", "Script: random jinks"], ["evade", "Script: sidestep evader (250 ms reaction)"], ["circle", "Script: orbit arena center"]]
+                  ["jink", "Script: random jinks"], ["evade", "Script: sidestep evader (250 ms reaction)"], ["circle", "Script: orbit arena center"],
+                  ["nhrl", "NHRL driver: random style each round"], ["rusher", "NHRL driver: rusher (spinner that keeps charging)"],
+                  ["pusher", "NHRL driver: pusher (shoves and pins)"], ["counter", "NHRL driver: patient (waits, then lunges)"]]
 
 SPEC: list[dict] = [
     {"sec": "Arena & robots"},

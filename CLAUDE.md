@@ -747,6 +747,11 @@ INSTALL.md, README.md, requirements*.txt
 - **Scripted opponents:** keyboard, still, circle (orbit at 2.2 ft), jink, turret / advance / juke
   (0.2 s reaction), evade (0.25 s reaction), wall avoidance. A perfect evader and a wall-hugging
   circler were unrealistic and were replaced.
+- **NHRL drivers** (Dec 22 2026; Aaron: opponents should drive like real NHRL bots): `rusher`, `pusher`, `counter` (patient) and `nhrl` (random
+  one each round), in `opponents.STYLES`: a state machine (wait, charge, push, back, loop, flank, pause) fitted to 18 BrettZone overhead fights
+  tracked with NanoSegAaron. Data, method and limits: `docs/reports/nhrl_driving_study.md`; scripts + tracks: `tools/driving_study/`.
+  Not in `SCENARIO_SETS` (scores stay comparable); use `--scen bink:rusher,bink:pusher,bink:counter`. First look (50 s each, noisy): the PN
+  gains score 7.2 / 11.0 / 1.3 pts/min against them vs 13.5-18.5 against turret / juke / evade. The older scripts are unchanged (bit-identical).
 - **Per-robot scoring** (`robot.json` "scoring", applied when the robot is ours, in the panel and in
   bench/tune via `params.robot_scoring`). Benny (Aaron, Dec 2026): sEB +0.5, sTE −0.4, sWC 0.
 - **Opponents' weapon power** in bench/tune = their team's competition setting (`robot.json`

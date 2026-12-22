@@ -197,7 +197,8 @@ const GUEST = () => ROLE === 'guest';
 const PAGE_ID = Math.random().toString(36).slice(2, 12);
 const trailH = [], trailO = [];
 const MODES = { legacy: 'Current', pn: 'PN', intercept: 'Intercept', manual: 'Manual', still: 'Still', turret: 'Turret',
-                advance: 'Advance', juke: 'Juke', jink: 'Jink', evade: 'Evade', circle: 'Circle' };
+                advance: 'Advance', juke: 'Juke', jink: 'Jink', evade: 'Evade', circle: 'Circle',
+                nhrl: 'NHRL mix', rusher: 'Rusher', pusher: 'Pusher', counter: 'Patient' };
 const AI_MODES = new Set(['legacy', 'pn', 'intercept']), HUMAN = new Set(['manual', 'keyboard']);
 const DRIVER_NAMES = { ...MODES, legacy: 'AI: current', pn: 'AI: PN', intercept: 'AI: intercept', manual: 'Human', keyboard: 'Human' };
 const slotName = sl => UI === 'game' ? (sl === 'h' ? 'P1' : 'P2') : (sl === 'h' ? 'Our robot' : 'Opponent');

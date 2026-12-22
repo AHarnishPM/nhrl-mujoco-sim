@@ -25,7 +25,8 @@ from .params import RESET_KEYS, merged, pn_profile
 
 REC_DT = 0.001                  # history / opponent-update period (s)
 AI_MODES = ("legacy", "pn", "intercept")                                     # the team's controller (control.Ram)
-SCRIPTS = ("still", "turret", "advance", "juke", "jink", "evade", "circle")  # opponents.OpponentBrain behaviours
+SCRIPTS = ("still", "turret", "advance", "juke", "jink", "evade", "circle",  # opponents.OpponentBrain behaviours
+           "nhrl", "rusher", "pusher", "counter")                            # ... and the drivers fitted to real NHRL fights
 MODES = AI_MODES + ("manual",) + SCRIPTS        # slot h drivers (param `mode`); slot o: `opp` = "keyboard" | SCRIPTS | AI_MODES
 # Camera frame: 700 px = arena width, whatever the arena. These are set per build by set_arena().
 PX_PER_M = ARENA / (2 * 4 * M.FT)
@@ -356,8 +357,8 @@ class Sim:
         self.hist = []
         self._record()
         self.ram = Ram(self.camera_bots(exact=True), self.t, self.P, self.rng, self.contact_px)
-        self.brain = OpponentBrain(self.rng)
-        self.brain_h = OpponentBrain(self.rng)          # a scripted behaviour driving our robot (slot h)
+        self.brain = OpponentBrain(self.rng, self.contact_px / C.PXFT)
+        self.brain_h = OpponentBrain(self.rng, self.contact_px / C.PXFT)          # a scripted behaviour driving our robot (slot h)
         self.ram_o = None                               # the team's AI driving the opponent (made on first use)
         self.bots_o = None
         if P["opp"] in AI_MODES:

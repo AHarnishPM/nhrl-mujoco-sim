@@ -25,7 +25,8 @@ all of them and puts them on a GitHub Release.
 **Game (default).** A start screen over the arena picks the cage, the **P1** and **P2** robots
 (top-down previews at the same scale) and each one's driver: **Human** (keyboard / RC
 controller), **AI** (current `ram_ram`, PN + pointing, intercept) or a **script** (still, turret,
-advance, juke, jink, evade, orbit). FIGHT (or Enter) builds the arena, counts down 3-2-1 and starts.
+advance, juke, jink, evade, orbit) or an **NHRL driver** fitted to real 3 lb fights (rusher, pusher,
+patient, or a random one each round; see `docs/reports/nhrl_driving_study.md`). FIGHT (or Enter) builds the arena, counts down 3-2-1 and starts.
 A new match opens with a **fighter intro** (about 7 s): a 3D close-up of P2 on "3", P1 on "2", each with a name
 card, then the camera pulls back to your view on "1". Enter or Space skips it, and the checkbox under FIGHT turns
 it off. Resetting a round (Enter) uses the short 3-2-1.
