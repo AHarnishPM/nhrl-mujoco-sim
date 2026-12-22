@@ -118,7 +118,8 @@ tools/
   robot_import/build_nardo.py      CAD STEP -> Nardo fork config (walker treads, 4-bar lifter, feet; rebuilds the side walls, moves the battery)
   robot_import/build_jormungandr.py CAD STEP -> Jörmungandr fork config (drops stray hammersaw plates/mold/duplicate uprights; BOM + guessed electronics masses)
   robot_import/build_mech_tyson.py CAD STEP -> Mech Tyson (drops the stacked billet copy; BOM motors + guessed materials/electronics)
-  robot_import/split_hulls.py      cuts a single hull of a concave plate into slabs (Bink rails; Bink has no build script)
+  robot_import/build_bink.py       kit STEP -> bink + bink_noplow (both front armor configs; part names from the STEP records)
+  robot_import/split_hulls.py      cuts a single hull of a concave plate into slabs from the visual mesh (Apollo's uprights, when the STL isn't at hand)
   robot_import/build_mommy.py      CAD STEP -> Mommy Issues (arm weapon, floor sliders, paint by face normal from the render)
   floor_reconstruction/            homography/clean/render helpers used to make the floors
   make_floor.py                    procedural fallback floor
@@ -284,7 +285,7 @@ INSTALL.md, README.md, requirements*.txt
   Cancellation = I_f·ω_f / (I_w·ω_w), shown in the HUD (`snapshot` H/O `flyRpm`, `cancel`).
   `characterize_robot.py` prints rpm/cancellation and turn tests with the flywheel off and at 75%.
 - **Drive belts:** non-driven wheels are equality-coupled to the driven wheel on the same side.
-  Bink and Apollo are 1:1 (front driven). Benny drives the **rear** wheels and belts to the front
+  Apollo is 1:1 (front driven). Bink's fronts are 1:1 and its rears 17T → 20T (`belt_ratio` 0.85). Benny drives the **rear** wheels and belts to the front
   at 27T → 37T (`belt_ratio` 0.730), so its 50 mm front wheels roll ~8% slower than the 39.6 mm
   rear cleats and scrub, like the real robot.
 - **Calibration** (`Sim.calibrate`, used by intercept and PN for speed/turn scaling): a straight run
@@ -332,23 +333,27 @@ INSTALL.md, README.md, requirements*.txt
 
 ## 6. Robots
 
-### Bink (Peter Bar Kit, 3 lb) — `bink`, `bink_noplow`
-- **Sources:**
-  - CAD: PBK kit STEP converted to GLB with cascadio, then meshes and convex hulls.
-  - BOM: `PBK_BOM_Mk1.5.xlsx`.
-  - Battery page: Palm Power 5S 850 mAh, 140 g.
+### Bink (Peter Bar Kit, 3 lb) — `bink` (plow), `bink_noplow` (plain front armor)
+- **Sources:** kit STEP `000-PBK-Mk2.2.STEP` (SolidWorks, Nov 2026; Aaron: use this one over anything older; the zip also has Mk2.1,
+  the same robot with no plow), `PBK_BOM_Mk1.5.xlsx`, battery page (Palm Power 5S 850 mAh, 140 g).
+- **Build:** `python tools/robot_import/build_bink.py "<path>/000-PBK-Mk2.2.STEP"` (~1 min; writes both robots). CAD frame: mm, x lateral
+  (+x = left), y up, z forward. cascadio names the nodes `NAUO<n>`; the script reads the part numbers from the STEP's assembly records.
+- **Front configs:** the STEP draws both front armor sets in the same place: 302 (plain blocks) and 312 (mounts for the 310 plow, 2 mm Gr5 Ti).
+  The old model (before Dec 22 2026) had both at once in `bink` and nothing in `bink_noplow`.
 - **Drive:**
-  - Repeat Drive Max 2100 kv, 27:1, 17T 1:1 belts.
-  - AM32 dual ESC (2–6S), modelled current-limited at **8 A**, R 0.22 Ω, eff 0.85.
-  - 5S at 19.5 V under load.
-  - LEGO tires 37×22 front (driven, r 18.5 mm), 43.2×14 rear (r 21.6 mm). μ 0.8 on painted plywood
-    (estimate).
-- **Weapon:** 2× AR500 90 mm disks, 275 g, Repeat 2836 1800 kv, 45 A ESC, ratio 1.12, drag 10%.
+  - Repeat Drive Max 2100 kv, 27:1, 66 g each. AM32 dual ESC (2–6S), modelled current-limited at **8 A**, R 0.22 Ω, eff 0.85. 5S at 19.5 V under load.
+  - Belts: 17T motor pulley → **17T front hub, 20T rear hub** (tooth count of the hubs; the 171 / 207 mm belts agree), so rear
+    `belt_ratio` 0.85 and equal surface speeds (0.992). The old model had 1:1, i.e. rear tires always scrubbing 17% fast.
+  - LEGO tires 37×22 front (r 18.5 mm), 43.2×14 rear (r 21.6 mm). μ 0.8 on painted plywood (estimate).
+- **Weapon:** 2× AR500 90 mm disks on TPU hubs, 275 g, I_axial 1.146e-4, Repeat 2836 1800 kv, 45 A ESC, drag 10% (guess). Belt 195-3M on smooth
+  lands (motor can r 14.0, hub r 16.4), cord 1.3 mm outside from the belt length → ratio **1.157** (was 1.12, no source).
+- **Mass:** `bink` 3.0 lb: parts by volume × density, the TPU prints take the rest (0.48 g/cc). Guesses: weapon motor 75 g, ESCs + receiver +
+  wiring 30 g, where the battery sits. `bink_noplow` uses the same part weights → **2.855 lb**. 74% / 70% of the weight on the front wheels.
+- **Paint:** CAD colours; the uncoloured carbon plates dark grey, the TPU armor left white (the team's real print colours are unknown).
 - **Results:**
-  - Top speed ≈ 9.5 ft/s. Spin ≈ 1400°/s with the weapon off, ~230°/s at 50% weapon.
-  - Weapon ≈ 14,100 rpm at 50%, L ≈ 0.17 N·m·s. Spin-up to 60% does not tip it (max tilt 0.33°).
-- **`bink_noplow`:** same robot without the plow/wedge hulls. Its weapon sticks ~25 mm past the
-  frame.
+  - Top speed ≈ 9.4 ft/s. Spin ≈ 1,750°/s with the weapon off, ~230°/s at 50% weapon.
+  - Weapon ≈ 13,650 rpm at 50%, L ≈ 0.16 N·m·s.
+  - Bench with the unchanged Bink gains, old → new model (25 s, 4 seeds, 3 lb set): 22.9 → 21.7 pts/min. The gains were tuned on the old one.
 - **Box robots:** `box3` is a 3 lb pusher on the Bink drive. `box12` is a 12 lb **placeholder**:
   made-up 6S gearmotor and r 40 mm wheels.
 
@@ -1002,5 +1007,6 @@ INSTALL.md, README.md, requirements*.txt
   Nardo's footprint used the raised lifter (camera point 33 mm too far forward) and its starboard rear shaft lacked the driven pulley + collar
   (port-only in the CAD; now 15.67 lb, no "unaccounted" lump); Bink's rails and Apollo's uprights were single convex hulls that filled up to
   30-46 mm of air, now 8 slabs each. The Apollo STL isn't on the Mac, so its slabs were cut from the visual mesh and the matching
-  `build_apollo.py` edit is untested. Still open: Bink's visual mesh is visibly over-decimated (needs the PBK kit STEP); Bink's plow is one hull
-  that also fills the notch in front of the weapon; `col_top` on Apollo and Nardo spans the weapon slot.
+  `build_apollo.py` edit is untested. Still open: `col_top` on Apollo and Nardo spans the weapon slot.
+- Later (Dec 22 2026): Bink rebuilt from the kit's Mk2.2 STEP with a proper import script (section 6): clean painted meshes, plow and plain-armor configs,
+  rear belt 0.85, weapon ratio 1.157, plow in 14 hulls. Waiting on Aaron's playtest; the Bink PN / legacy gains were not retuned.

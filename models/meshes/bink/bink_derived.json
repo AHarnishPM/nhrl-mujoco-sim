@@ -1,76 +1,71 @@
 {
- "weapon": {
-  "axle": [
-   0.08788,
-   0.0,
-   0.0474
-  ],
-  "mass": 0.275,
-  "inertia": [
-   [
-    0.0003135526469292865,
-    -1.5204052799386854e-09,
-    -1.4512619230284392e-05
-   ],
-   [
-    -1.5204052799386854e-09,
-    0.0001131064613011933,
-    1.3740835111410593e-09
-   ],
-   [
-    -1.4512619230284392e-05,
-    1.3740835111410593e-09,
-    0.0002532786833562864
-   ]
-  ]
+ "tpu_g_cc": 0.4810769851904402,
+ "weapon_hub_g_cc": 0.7068882616314652,
+ "weapon_ratio": 1.1569299075809636,
+ "teeth": {
+  "motor": 17,
+  "front": 17,
+  "rear": 20
  },
- "chassis_com_cad": [
-  0.028510442736441377,
-  -0.0005665937124142475,
-  0.029658788946208055
- ],
- "chassis_mass_cad_g": 847.6481229679367,
- "wheels": {
-  "front": {
-   "radius": 0.018499910612448826,
-   "half_width": 0.010999999940395355,
-   "x": 0.06888194382190704,
-   "y": 0.07270000083371997,
-   "z": 0.018899999999999997
+ "tip_r_mm": 45.00006660965487,
+ "part_g": {
+  "6-32x0375_PAN-HEAD_TORX_90022A145": 40.0,
+  "312-PBK-Mk1": 22.12,
+  "310-PBK-Mk2": 60.47,
+  "No6 Washer_92141A008": 1.16,
+  "207-3m-04 Mk2.1": 3.56,
+  "171-3M-04": 2.94,
+  "195-3M-09": 3.78,
+  "M2x6mm_BUTTON HEAD_91239A704": 1.44,
+  "17T HTD_3M_17T HTD": 12.66,
+  "6X0375_PLASTITE_99512A665": 23.46,
+  "LEGO Tire 43.2x14": 22.16,
+  "113-PBK-Mk2": 27.06,
+  "Drive Bushings_6391K331": 10.12,
+  "evo2836_asm.stp": 75.0,
+  "FR104ZZ_57155K555": 1.34,
+  "6-32x1000_BUTTON_90910A819": 15.04,
+  "Mini_nutstrip_3": 7.76,
+  "010-PBK-Mk2": 17.72,
+  "302-PBK-Mk1": 17.0,
+  "Mini_Power_Switch": 4.0,
+  "6-32x0250x30mm_HEX_STANDOFF_91780A043": 19.28,
+  "5-16-18_LOCKNUT_97135A416": 6.46,
+  "0318-18x4.5_HEX-HEAD_91257A600": 48.53,
+  "M4 set screw_91390A403": 0.64,
+  "M3x6mm_BUTTON HEAD_91239A111": 1.88,
+  "004-PBK-Mk2.1": 12.58,
+  "006-PBK-Mk2.1": 47.46,
+  "007-PBK-Mk2": 13.31,
+  "005-PBK-Mk2.1": 21.3,
+  "003-PBK-Mk1": 28.96,
+  "002-PBK-Mk1": 28.96,
+  "0312x0500x0563 SCE59 NEEDLE BEARING_5905K495": 8.3,
+  "210-PBK-Mk1": 4.4,
+  "8-32x.625_SOCKET-HEAD_LOW-PROFILE_92220A154": 26.4,
+  "202-PBK-Mk1": 182.18,
+  "8-32x0250x2250_HEX_STANDOFF_91780A043": 28.02,
+  "201-PBK-Mk1": 25.72,
+  "RepeatMax": 132.0,
+  "LEGO Tire 37x22_Kit": 15.96,
+  "111-PBK-Mk2": 38.14,
+  "RR-403-Mk1.0": 6.16,
+  "RR-401": 6.8,
+  "020-PBK-Mk1": 2.36,
+  "001-PBK-Mk2.1": 133.3
+ },
+ "configs": {
+  "bink": {
+   "total_g": 1360.77711,
+   "chassis_g": 972.3450161969223,
+   "front_load": 0.7358501734440641,
+   "front_clearance_mm": 0.49159052637939155
   },
-  "rear": {
-   "radius": 0.021599019862390587,
-   "half_width": 0.007000000216066848,
-   "x": -0.06671568006277089,
-   "y": 0.06890000309795141,
-   "z": 0.021649999985098874
+  "bink_noplow": {
+   "total_g": 1295.2017059557347,
+   "chassis_g": 906.769612152657,
+   "front_load": 0.7042237762153192,
+   "front_clearance_mm": 1.393235332716576
   }
- },
- "collision": [
-  "col_plow0.stl",
-  "col_farmor_a0.stl",
-  "col_farmor_a1.stl",
-  "col_farmor_b0.stl",
-  "col_farmor_b1.stl",
-  "col_side0.stl",
-  "col_side20.stl",
-  "col_rail0_0.stl",
-  "col_rail0_1.stl",
-  "col_rail0_2.stl",
-  "col_rail0_3.stl",
-  "col_rail0_4.stl",
-  "col_rail0_5.stl",
-  "col_rail0_6.stl",
-  "col_rail0_7.stl",
-  "col_rail1_0.stl",
-  "col_rail1_1.stl",
-  "col_rail1_2.stl",
-  "col_rail1_3.stl",
-  "col_rail1_4.stl",
-  "col_rail1_5.stl",
-  "col_rail1_6.stl",
-  "col_rail1_7.stl",
-  "col_butt0.stl",
-  "col_wplate0.stl"
- ]
+ }
 }

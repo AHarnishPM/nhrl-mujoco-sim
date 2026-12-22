@@ -162,8 +162,8 @@ into that robot's own physics sliders, and the model rebuilds right away.
 
 | id | What | Notes |
 | --- | --- | --- |
-| `bink` | Bink (Peter Bar Kit), 3 lb | from the CAD + BOM |
-| `bink_noplow` | Bink without the plow | same robot, wedge hulls removed |
+| `bink` | Bink (Peter Bar Kit), 3 lb, titanium plow | from the kit's Mk2.2 STEP + BOM (`build_bink.py`) |
+| `bink_noplow` | Bink with the kit's plain front armor, 2.85 lb | same STEP: 302 armor blocks instead of the plow and its mounts |
 | `box3` | 3 lb box pusher, no weapon | Bink drive |
 | `box12` | 12 lb box pusher, no weapon | **placeholder** drive specs until the team's 12 lb robots are imported |
 | `apollo` | Apollo (Kinetic, 12 lb vertical spinner), fork config | from the CAD + BOM + Fall 2025 / Spring 2026 reports, see below |
@@ -395,10 +395,10 @@ No PN profile is trained for it.
 | --- | --- | --- |
 | Geometry | CAD meshes for looks; convex hulls of the plow, front/side armor, rails, butt and weapon disks for collision | Bink STEP |
 | Mass | 3.0 lb total (slider) incl. 140 g battery; chassis COM from the CAD with BOM materials | CAD + BOM + battery page |
-| Drive | Per side: Repeat Drive Max (2100 kv, 27:1) on the front wheel; a belt constraint locks the rear wheel to the same rpm. 37 mm LEGO fronts vs 43.2 mm rears, so the tires scrub like the real belt drive | BOM, Repeat |
+| Drive | Per side: Repeat Drive Max (2100 kv, 27:1) on the front wheel; a belt constraint drives the rear wheel at 17/20 of its rpm (17T front hub, 20T rear hub, counted in the CAD), so the 37 mm LEGO fronts and 43.2 mm rears roll at the same surface speed | BOM, Repeat |
 | Drive motor | Torque–speed line from kv, winding resistance and battery voltage, capped by the AM32 current limit (8 A/side default) | Repeat AM32 dual ESC |
 | Battery | 5S; "voltage under load" slider, default 19.5 V | Palm Power 5S 850 mAh |
-| Weapon | One spinning hinge joint, 275 g, inertia 1.13×10⁻⁴ kg·m² from the AR500 disk geometry; 2836 1800 kv motor curve, 45 A ESC limit, 1.12:1 belt ratio, drag slider. Per-robot **target weapon power** (default 60% → ~16,900 rpm) | CAD, BOM |
+| Weapon | One spinning hinge joint, 275 g, inertia 1.15×10⁻⁴ kg·m² from the CAD; 2836 1800 kv motor curve, 45 A ESC limit, 1.157:1 belt ratio (belt lands + belt length in the CAD), drag slider. Per-robot **target weapon power** (default 60% → ~16,400 rpm) | CAD, BOM |
 | Gyro | Not hand-coded: it comes from the rigid-body dynamics of the spinning weapon on the chassis | — |
 | Cage | ¾" plywood floor with Behr Pro i300 dead-flat latex; LEGO tire μ slider (default 0.8, an estimate). Closed box (walls + roof), as the real cages are | NHRL wiki |
 | Tires | Floor friction is computed outside MuJoCo's contact solver (`hueysim/tires.py`): regularised Coulomb with a friction ellipse, so skids don't chatter. Titanium cleats grip harder while the teeth are set in the wood and keep most of it while sliding (Contact sliders; estimates) | tested |
@@ -528,7 +528,7 @@ models/meshes/<robot>/   CAD-derived visual + collision meshes and derived inert
 models/meshes/huey_legacy/  the old Huey meshes
 models/textures/         generated floor textures (+ your logo.png)
 tools/make_floor.py      floor texture generator
-tools/robot_import/      CAD -> robot model scripts (build_apollo.py from STL, build_benny.py / build_beater.py / build_mommy.py / build_nardo.py / build_jormungandr.py / build_mech_tyson.py from STEP)
+tools/robot_import/      CAD -> robot model scripts (build_apollo.py from STL, build_bink.py / build_benny.py / build_beater.py / build_mommy.py / build_nardo.py / build_jormungandr.py / build_mech_tyson.py from STEP)
 tools/dev/characterize_robot.py  physics sanity check for any robot
 docs/reports/            tuning and slider-effects reports
 docs/sources/            the team's design reports and BOMs the robot models come from

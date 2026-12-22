@@ -2,102 +2,206 @@
  "name": "Bink without plow",
  "class": "3lb",
  "mesh_dir": "../../meshes/bink",
- "visual_mesh": "bink_body_noplow.stl",
+ "visual_parts": [
+  {
+   "mesh": "bink_body_212124.stl",
+   "rgba": [
+    0.13,
+    0.13,
+    0.14,
+    1.0
+   ]
+  },
+  {
+   "mesh": "bink_body_313535.stl",
+   "rgba": [
+    0.194,
+    0.207,
+    0.207,
+    1.0
+   ]
+  },
+  {
+   "mesh": "bink_body_333338.stl",
+   "rgba": [
+    0.2,
+    0.2,
+    0.22,
+    1.0
+   ]
+  },
+  {
+   "mesh": "bink_body_885855.stl",
+   "rgba": [
+    0.534,
+    0.346,
+    0.332,
+    1.0
+   ]
+  },
+  {
+   "mesh": "bink_body_a8a8ad.stl",
+   "rgba": [
+    0.66,
+    0.66,
+    0.68,
+    1.0
+   ]
+  },
+  {
+   "mesh": "bink_body_edede8.stl",
+   "rgba": [
+    0.93,
+    0.93,
+    0.91,
+    1.0
+   ]
+  },
+  {
+   "mesh": "bink_body_ff0000.stl",
+   "rgba": [
+    1.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "bink_plain_edede8.stl",
+   "rgba": [
+    0.93,
+    0.93,
+    0.91,
+    1.0
+   ]
+  }
+ ],
+ "team_markers": [
+  [
+   -0.0199,
+   0.06,
+   0.0388,
+   0.0026,
+   0.0,
+   1.0
+  ],
+  [
+   -0.0199,
+   -0.06,
+   0.0388,
+   0.0026,
+   0.0,
+   1.0
+  ]
+ ],
+ "team_marker_r": 0.011,
  "collision": {
   "body_hulls": [
-   "col_side0",
-   "col_side20",
-   "col_rail0_0",
-   "col_rail0_1",
-   "col_rail0_2",
-   "col_rail0_3",
-   "col_rail0_4",
-   "col_rail0_5",
-   "col_rail0_6",
-   "col_rail0_7",
-   "col_rail1_0",
-   "col_rail1_1",
-   "col_rail1_2",
-   "col_rail1_3",
-   "col_rail1_4",
-   "col_rail1_5",
-   "col_rail1_6",
-   "col_rail1_7",
-   "col_butt0",
-   "col_wplate0"
+   "col_raill0",
+   "col_raill1",
+   "col_raill2",
+   "col_raill3",
+   "col_raill4",
+   "col_raill5",
+   "col_raill6",
+   "col_raill7",
+   "col_railr0",
+   "col_railr1",
+   "col_railr2",
+   "col_railr3",
+   "col_railr4",
+   "col_railr5",
+   "col_railr6",
+   "col_railr7",
+   "col_side_l",
+   "col_side_boss_l",
+   "col_side_r",
+   "col_side_boss_r",
+   "col_butt",
+   "col_top",
+   "col_bottom",
+   "col_wplate",
+   "col_wplate_tongue",
+   "col_wplate_l",
+   "col_wplate_r",
+   "col_wpn_motor",
+   "col_drive_motors",
+   "col_farmor_plain_l",
+   "col_farmor_plain_r"
   ],
   "wedge_hulls": [],
-  "body_boxes": [
-   {
-    "size": [
-     0.0675,
-     0.083,
-     0.016
-    ],
-    "pos": [
-     -0.0065,
-     0,
-     0.0215
-    ]
-   }
-  ]
+  "body_boxes": []
  },
  "footprint": {
   "x": [
    -0.0883,
-   0.1329
+   0.133
   ],
   "half_width": 0.095
  },
- "mass_lb": 3.0,
+ "mass_lb": 2.855,
+ "mass_notes": "Built from the kit STEP 000-PBK-Mk2.2 by tools/robot_import/build_bink.py. `bink` is set to 3.0 lb: metal, carbon, UHMW and PLA parts by CAD volume x density, drive motors 66 g each, weapon motor 75 g (guess), battery 140 g, ESCs/receiver/wiring 30 g (guess); the TPU prints take the rest (0.48 g/cc). `bink_noplow` uses the same part weights with the kit's plain front armor instead of the titanium plow and its mounts.",
  "chassis_com_cad": [
-  0.028510442736441377,
-  -0.0005665937124142475,
-  0.029658788946208055
+  0.01393,
+  -0.00037,
+  0.02531
  ],
+ "chassis_inertia_full": [
+  0.0018381048575998751,
+  0.002458727015906252,
+  0.0039568199141061505,
+  2.66922383930727e-07,
+  -0.00020820693015694689,
+  2.6052256745692585e-06
+ ],
+ "chassis_mass_nominal": 0.9068,
  "chassis_inertia_box": [
   0.2,
   0.19,
   0.055
  ],
- "extra_masses": [
-  {
-   "name": "battery (Palm Power 5S 850)",
-   "mass": 0.14,
-   "pos": [
-    -0.04,
-    0.0,
-    0.022
-   ]
-  },
-  {
-   "name": "electronics",
-   "mass": 0.03,
-   "pos": [
-    0.0,
-    0.0,
-    0.02
-   ]
-  }
- ],
+ "extra_masses": [],
  "wheels": [
   {
    "name": "fl",
    "side": "l",
    "driven": true,
    "pos": [
-    0.06888194382190704,
-    0.07270000083371997,
-    0.018899999999999997
+    0.06888,
+    0.0727,
+    0.0185
    ],
-   "radius": 0.018499910612448826,
-   "half_width": 0.010999999940395355,
-   "mass": 0.025,
-   "mesh": "bink_wheel_fl.stl",
-   "mesh_offset": [
-    0.0,
-    -0.0037000025622546673,
-    0.0
+   "radius": 0.0185,
+   "half_width": 0.011,
+   "mass": 0.0296,
+   "visual_parts": [
+    {
+     "mesh": "bink_wheel_fl_212124.stl",
+     "rgba": [
+      0.13,
+      0.13,
+      0.14,
+      1.0
+     ]
+    },
+    {
+     "mesh": "bink_wheel_fl_737378.stl",
+     "rgba": [
+      0.45,
+      0.45,
+      0.47,
+      1.0
+     ]
+    },
+    {
+     "mesh": "bink_wheel_fl_a8a8ad.stl",
+     "rgba": [
+      0.66,
+      0.66,
+      0.68,
+      1.0
+     ]
+    }
    ]
   },
   {
@@ -105,18 +209,41 @@
    "side": "r",
    "driven": true,
    "pos": [
-    0.06888194382190704,
-    -0.07270000083371997,
-    0.018899999999999997
+    0.06888,
+    -0.0727,
+    0.0185
    ],
-   "radius": 0.018499910612448826,
-   "half_width": 0.010999999940395355,
-   "mass": 0.025,
-   "mesh": "bink_wheel_fr.stl",
-   "mesh_offset": [
-    0.0,
-    0.0037000025622546673,
-    0.0
+   "radius": 0.0185,
+   "half_width": 0.011,
+   "mass": 0.0296,
+   "visual_parts": [
+    {
+     "mesh": "bink_wheel_fr_212124.stl",
+     "rgba": [
+      0.13,
+      0.13,
+      0.14,
+      1.0
+     ]
+    },
+    {
+     "mesh": "bink_wheel_fr_737378.stl",
+     "rgba": [
+      0.45,
+      0.45,
+      0.47,
+      1.0
+     ]
+    },
+    {
+     "mesh": "bink_wheel_fr_a8a8ad.stl",
+     "rgba": [
+      0.66,
+      0.66,
+      0.68,
+      1.0
+     ]
+    }
    ]
   },
   {
@@ -124,41 +251,89 @@
    "side": "l",
    "driven": false,
    "pos": [
-    -0.06671568006277089,
-    0.06890000309795141,
-    0.021649999985098874
+    -0.06671,
+    0.0689,
+    0.0216
    ],
-   "radius": 0.021599019862390587,
-   "half_width": 0.007000000216066848,
-   "mass": 0.025,
-   "mesh": "bink_wheel_rl.stl",
-   "mesh_offset": [
-    0.0,
-    -0.004650005139410496,
-    -1.0408340855860843e-17
-   ]
+   "radius": 0.0216,
+   "half_width": 0.007,
+   "mass": 0.0271,
+   "visual_parts": [
+    {
+     "mesh": "bink_wheel_rl_212124.stl",
+     "rgba": [
+      0.13,
+      0.13,
+      0.14,
+      1.0
+     ]
+    },
+    {
+     "mesh": "bink_wheel_rl_737378.stl",
+     "rgba": [
+      0.45,
+      0.45,
+      0.47,
+      1.0
+     ]
+    },
+    {
+     "mesh": "bink_wheel_rl_a8a8ad.stl",
+     "rgba": [
+      0.66,
+      0.66,
+      0.68,
+      1.0
+     ]
+    }
+   ],
+   "belt_ratio": 0.85
   },
   {
    "name": "rr",
    "side": "r",
    "driven": false,
    "pos": [
-    -0.06671568006277089,
-    -0.06890000309795141,
-    0.021649999985098874
+    -0.06671,
+    -0.0689,
+    0.0216
    ],
-   "radius": 0.021599019862390587,
-   "half_width": 0.007000000216066848,
-   "mass": 0.025,
-   "mesh": "bink_wheel_rr.stl",
-   "mesh_offset": [
-    0.0,
-    0.004650005139410496,
-    0.0
-   ]
+   "radius": 0.0216,
+   "half_width": 0.007,
+   "mass": 0.0271,
+   "visual_parts": [
+    {
+     "mesh": "bink_wheel_rr_212124.stl",
+     "rgba": [
+      0.13,
+      0.13,
+      0.14,
+      1.0
+     ]
+    },
+    {
+     "mesh": "bink_wheel_rr_737378.stl",
+     "rgba": [
+      0.45,
+      0.45,
+      0.47,
+      1.0
+     ]
+    },
+    {
+     "mesh": "bink_wheel_rr_a8a8ad.stl",
+     "rgba": [
+      0.66,
+      0.66,
+      0.68,
+      1.0
+     ]
+    }
+   ],
+   "belt_ratio": 0.85
   }
  ],
- "coupling": "belt: rear wheel locked to front on each side",
+ "coupling": "4WD belts: 17T motor pulley -> 17T front hub and 20T rear hub (tooth counts from the CAD; belts 171-3M and 207-3M agree)",
  "drive": {
   "kv": 2100,
   "gear": 27,
@@ -167,14 +342,14 @@
   "ilim": 8,
   "battV": 19.5,
   "tireMu": 0.8,
-  "notes": "Repeat Drive Max 2100kv 27:1, 17T 1:1 belts, AM32 dual ESC (current limited)"
+  "notes": "Repeat Drive Max 2100kv 27:1, 17T:17T belt to the front wheels, 17T:20T to the rear, AM32 dual ESC (current limited)"
  },
  "weapon": {
   "type": "vertical",
   "axle": [
-   0.08788,
+   0.08795,
    0.0,
-   0.0474
+   0.04695
   ],
   "axis": [
    0,
@@ -184,35 +359,85 @@
   "mass": 0.275,
   "inertia": [
    [
-    0.0003135526469292865,
-    -1.5204052799386854e-09,
-    -1.4512619230284392e-05
+    0.00032499321084827383,
+    -9.21746899113595e-10,
+    -1.520785756863674e-05
    ],
    [
-    -1.5204052799386854e-09,
-    0.0001131064613011933,
-    1.3740835111410593e-09
+    -9.21746899113595e-10,
+    0.000114550331605702,
+    5.012922551172266e-10
    ],
    [
-    -1.4512619230284392e-05,
-    1.3740835111410593e-09,
-    0.0002532786833562864
+    -1.5207857568636737e-05,
+    5.012922551172266e-10,
+    0.00026268669520400383
    ]
   ],
   "tip_r": 0.045,
   "teeth": 2,
   "half_width": 0.035,
   "hulls": [
-   "col_disk0",
-   "col_disk1"
+   "col_disk_l00",
+   "col_disk_l01",
+   "col_disk_l02",
+   "col_disk_l03",
+   "col_disk_l04",
+   "col_disk_l05",
+   "col_disk_l06",
+   "col_disk_l07",
+   "col_disk_l08",
+   "col_disk_l09",
+   "col_disk_l10",
+   "col_disk_l11",
+   "col_disk_r00",
+   "col_disk_r01",
+   "col_disk_r02",
+   "col_disk_r03",
+   "col_disk_r04",
+   "col_disk_r05",
+   "col_disk_r06",
+   "col_disk_r07",
+   "col_disk_r08",
+   "col_disk_r09",
+   "col_disk_r10",
+   "col_disk_r11",
+   "col_wpn_hub"
   ],
-  "mesh": "bink_weapon.stl",
+  "visual_parts": [
+   {
+    "mesh": "bink_weapon_8c857d.stl",
+    "rgba": [
+     0.55,
+     0.52,
+     0.49,
+     1.0
+    ]
+   },
+   {
+    "mesh": "bink_weapon_a8a8ad.stl",
+    "rgba": [
+     0.66,
+     0.66,
+     0.68,
+     1.0
+    ]
+   },
+   {
+    "mesh": "bink_weapon_edede8.stl",
+    "rgba": [
+     0.93,
+     0.93,
+     0.91,
+     1.0
+    ]
+   }
+  ],
   "kv": 1800,
   "R": 0.045,
   "ilim": 45,
-  "ratio": 1.12,
+  "ratio": 1.157,
   "drag": 10,
-  "notes": "2x AR500 90 mm disks, 275 g, Repeat 2836 1800kv, 45A BLHeli_S"
- },
- "id": "bink_noplow"
+  "notes": "2x AR500 90 mm disks on TPU hubs, 275 g, Repeat 2836 1800kv, 45A BLHeli_S. Belt 195-3M on smooth lands (motor can r 14.0, hub r 16.4 mm, cord 1.3 mm outside): ratio 1.157. Drag 10% is a guess."
+ }
 }

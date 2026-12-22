@@ -18,7 +18,7 @@ cite these (motor/ESC choices, measured weapon speeds, battery tests, weights).
 
 | File | Robot | Notes |
 | --- | --- | --- |
-| `boms/PBK_BOM_Mk1.5.xlsx` | Bink (Peter Bar Kit) | |
+| `boms/PBK_BOM_Mk1.5.xlsx` | Bink (Peter Bar Kit) | the model is built from the newer kit STEP `000-PBK-Mk2.2.STEP` (Nov 2026; not in git) |
 | `boms/Apollo_BOM_V2.xlsx` | Apollo | units mixed oz/g: use the "Weight in 1 Copy [lb]" column |
 | `boms/Beater_B_Barker_BOM.xlsx` | Beater B. Barker | total 14.113 lb (counts both battery lines) |
 | `boms/Mech_Tyson_Team5_BOM.pdf` | Mech Tyson | only the weapon motor and drive gearmotors filled in |

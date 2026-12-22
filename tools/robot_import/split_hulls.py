@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
 """Replace a single convex collision hull of a concave plate by thin slabs along the robot's length.
 
-    python tools/robot_import/split_hulls.py            # Bink's side rails (Dec 2026)
+    python tools/robot_import/split_hulls.py            # Apollo's weapon uprights (Dec 2026)
 
-One hull over a low rail with a tall upright at its front fills the air between them (up to 30 mm of invisible
-solid). Bink has no build script (its CAD isn't in the repo), so the slabs are cut from the visual mesh, clipped to
-the old hull, which came from the full-detail CAD. STEP/STL robots do this in their own build_*.py.
+One hull over a low plate with a tall upright fills the air between them. The robots' build_*.py cut slabs themselves;
+this is for when the CAD isn't at hand (the Apollo STL): the slabs are cut from the visual mesh, clipped to the old
+hull, which came from the full-detail CAD.
 Needs the old single hulls in models/meshes: it does nothing if they are already gone.
 """
 import pathlib
-import sys
 
 import numpy as np
 import trimesh
@@ -47,8 +46,5 @@ def split(mesh_dir, visuals, hull, n, robots, overlap=0.0005, tol=0.0004):
 
 
 if __name__ == "__main__":
-    for side in ("col_rail0", "col_rail1"):
-        split("bink", ["bink_body.stl"], side, 8, ("bink", "bink_noplow"))
-    if "apollo" in sys.argv[1:]:        # same cut build_apollo.py makes, for when the Apollo STL isn't at hand
-        for side in ("col_upright_l", "col_upright_r"):
-            split("apollo", ["apollo_body_white.stl"], side, 8, ("apollo",))
+    for side in ("col_upright_l", "col_upright_r"):        # the same cut build_apollo.py makes
+        split("apollo", ["apollo_body_white.stl"], side, 8, ("apollo",))
