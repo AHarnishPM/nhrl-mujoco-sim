@@ -118,7 +118,7 @@ The model is `nardo_fork` (`tools/robot_import/build_nardo.py`). CAD wins over t
   Four feet per tread (66 x 10 x 2 mm plates; 2 on the bottom, 2 on the top). The CAD export had no feet on the protrusion treads, so they are
   copied from the others (BOM lists 32 feet).
 - The CAD is missing the aluminium side walls (rebuilt as 9.5 mm slabs) and shows the battery outside the robot (moved into the rear under the top plate).
-- Fork config only; the 1.94 lb of wedges is not in this model. Weight modelled 15.65 lb (BOM 17.591 less the wedges). COM is 6 mm left of centre.
+- Fork config only; the 1.94 lb of wedges is not in this model. Weight modelled 15.67 lb (BOM 17.591 less the wedges = 15.65). COM is ~5 mm left of centre. The CAD has the driven pulley + collar on the port rear shaft only; the build script mirrors it to starboard.
 - Lifter: crank 53.2 mm, coupler 101.6 mm, rocker 89.0 mm, base 139.3 mm. Stowed at crank 70 degrees (**inferred** from "coupler parallel to the top plate"); raised at 150 degrees (80 degrees of
   travel, about 4.4 in of hook rise), where the front bar stands vertical (Aaron, from the real robot; the report's "1 in lift" was only the early design).
 

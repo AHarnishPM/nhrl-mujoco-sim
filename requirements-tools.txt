@@ -8,4 +8,6 @@ fast-simplification>=0.1.7
 Pillow>=10.0
 opencv-python>=4.8
 cascadio>=0.1
+networkx          # trimesh needs it for the STEP builders
+shapely           # trimesh slicing (build_nardo.py)
 optuna            # hueysim.tune --sampler tpe (default)

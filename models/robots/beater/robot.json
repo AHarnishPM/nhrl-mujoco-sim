@@ -87,14 +87,20 @@
  ],
  "team_markers": [
   [
-   -0.0676,
+   -0.0484,
    0.055,
-   0.1091
+   0.0847,
+   -0.4547,
+   -0.0,
+   0.8907
   ],
   [
-   -0.0676,
+   -0.0484,
    -0.055,
-   0.1091
+   0.0847,
+   -0.4547,
+   0.0,
+   0.8907
   ]
  ],
  "team_marker_r": 0.012,
@@ -166,12 +172,12 @@
   0.04166
  ],
  "chassis_inertia_full": [
-  0.03549418220602978,
-  0.022114171135945895,
-  0.053572598855939166,
-  0.0016519986200181967,
-  -0.0004936629051402118,
-  0.0001130096365733322
+  0.03549410613684266,
+  0.022114087927659974,
+  0.05357243807402547,
+  0.0016520033572148896,
+  -0.0004936671572501236,
+  0.0001130135441038656
  ],
  "chassis_mass_nominal": 4.317,
  "chassis_inertia_box": [
@@ -382,19 +388,19 @@
   "mass": 0.9018,
   "inertia": [
    [
-    0.003058823902556068,
-    -8.265316382308273e-08,
-    2.8683427605983895e-05
+    0.0030588219338445466,
+    -8.270455803987541e-08,
+    2.868352510733084e-05
    ],
    [
-    -8.265316382308273e-08,
-    0.0017653992398747082,
-    -8.412634003121063e-09
+    -8.270455803987541e-08,
+    0.0017653991748139608,
+    -8.525802975395021e-09
    ],
    [
-    2.868342760598389e-05,
-    -8.412634003121063e-09,
-    0.0016341576334273132
+    2.8683525107330837e-05,
+    -8.525802975395021e-09,
+    0.0016341555860995046
    ]
   ],
   "tip_r": 0.0653,
@@ -448,8 +454,8 @@
   "ilim": 100,
   "ratio": 1.2843,
   "drag": 10.8,
-  "notes": "S7 beater bar (802.8 g, BOM) + PA6-CF pulley + screws on a 12 mm dead shaft. BadAss 2820-910kv (Rm 0.047, 65 A) belted at 1.284 (competition 1.8 in pulley: report 17,856 rpm no-load at 25.2 V); V-Good 100 A ESC. Drag fitted to the Spring 2024 3.5 min weapon + flywheel battery test (87% of 4400 mAh, ~1.5 kW; ~0.93 kW for the weapon at full stick).",
-  "competition": 1.0
+  "competition": 1.0,
+  "notes": "S7 beater bar (802.8 g, BOM) + PA6-CF pulley + screws on a 12 mm dead shaft. BadAss 2820-910kv (Rm 0.047, 65 A) belted at 1.284 (competition 1.8 in pulley: report 17,856 rpm no-load at 25.2 V); V-Good 100 A ESC. Drag fitted to the Spring 2024 3.5 min weapon + flywheel battery test (87% of 4400 mAh, ~1.5 kW; ~0.93 kW for the weapon at full stick)."
  },
  "flywheel": {
   "axle": [
@@ -465,19 +471,19 @@
   "mass": 0.7195,
   "inertia": [
    [
-    0.0008224581325429713,
-    -2.714701843604032e-09,
-    -8.02917695015439e-07
+    0.0008224581277194384,
+    -2.714701876785651e-09,
+    -8.029177391992054e-07
    ],
    [
-    -2.714701843604032e-09,
-    0.0006106663790175164,
-    -5.07271491159446e-09
+    -2.714701876785651e-09,
+    0.0006106663565124591,
+    -5.072714983513201e-09
    ],
    [
-    -8.029176950154392e-07,
-    -5.07271491159446e-09,
-    0.0008238344492418568
+    -8.029177391992054e-07,
+    -5.072714983513201e-09,
+    0.0008238344444306219
    ]
   ],
   "visual_parts": [
@@ -505,8 +511,8 @@
   "ilim": 60,
   "ratio": 1.0645,
   "drag": 11.4,
+  "competition": 0.75,
   "inertia_cad": 0.0006872,
-  "notes": "Counter-rotating brass flywheel (3 in OD x 0.125 in wall, 412 g) + 2 Al support disks + pulley rod + pulley, inside the beater bar. BadAss 2814-1120kv (Rm 0.046) belted at 1.064, V-Good 60 A ESC, own throttle (team: right dial; they ran 75%). Inertia set so the report's 42.8% cancellation holds at its design point (weapon 16,071 rpm, flywheel 19,885 rpm): 6.107e-04 kg m^2 vs 6.872e-04 from the CAD. Drag fitted to the Spring 2024 test (flywheel alone at 75%: 67% of 1550 mAh in 2.5 min, ~0.56 kW).",
-  "competition": 0.75
+  "notes": "Counter-rotating brass flywheel (3 in OD x 0.125 in wall, 412 g) + 2 Al support disks + pulley rod + pulley, inside the beater bar. BadAss 2814-1120kv (Rm 0.046) belted at 1.064, V-Good 60 A ESC, own throttle (team: right dial; they ran 75%). Inertia set so the report's 42.8% cancellation holds at its design point (weapon 16,071 rpm, flywheel 19,885 rpm): 6.107e-04 kg m^2 vs 6.872e-04 from the CAD. Drag fitted to the Spring 2024 test (flywheel alone at 75%: 67% of 1550 mAh in 2.5 min, ~0.56 kW)."
  }
 }

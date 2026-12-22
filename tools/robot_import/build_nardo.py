@@ -20,6 +20,7 @@ What the model needs from the CAD (all measured here, printed when run):
 
 Fixes to the export:
   * the two 3/8 in aluminum medial "side walls" (BOM) are empty nodes in the STEP: rebuilt as slabs;
+  * the driven axle pulley + face-mount collar are drawn on the port rear shaft only: mirrored to starboard;
   * the battery is drawn outside the robot (red box): moved into the rear bay under the top plate (Aaron);
   * the fork config only (wedges are a separate set in the real robot); old/duplicate parts are dropped.
 
@@ -142,6 +143,13 @@ def main(step):
     parts = [p for p in parts if not any(k in path(p) for k in drop)]
     feet_cad = [p for p in parts if "Rubber feet" in path(p)]
     parts = [p for p in parts if "Rubber feet" not in path(p)]
+
+    # the driven axle pulley + collar are drawn on the port side only (the starboard motor pulley is there): mirror them
+    combo = [p for p in parts if "Driven Axle Pulley Collar Combo" in path(p)]
+    assert combo and all(p["mesh"].bounds[0][0] > XC for p in combo), "pulley combo no longer port-only: drop the mirroring"
+    for p in combo:
+        v = p["mesh"].vertices.copy(); v[:, 0] = 2 * XC - v[:, 0]
+        parts.append({**p, "path": path(p) + " (mirrored)", "mesh": trimesh.Trimesh(v, p["mesh"].faces[:, ::-1].copy(), process=False)})
 
     # ---------------------------------------------------------------- walker: treads, shafts, cams
     def side_of(p):
@@ -575,7 +583,7 @@ def main(step):
     # ---------------------------------------------------------------- spec
     allpts = F(np.vstack([p["mesh"].vertices for p in chassis_parts] + [p["mesh"].vertices for p in forks]))
     lobe_x = min(F(t["mesh"].vertices)[:, 0].min() for t in treads)
-    tipb = F(np.array([XC, tip_at(ALPHA_UP)[0], tip_at(ALPHA_UP)[1]]))
+    tipb = F(np.array([XC, tip_at(ALPHA_STOW)[0], tip_at(ALPHA_STOW)[1]]))     # stowed: how it drives (raised, the hook reaches 65 mm past the forks)
     foot_x = [round(float(min(allpts[:, 0].min(), lobe_x)), 4), round(float(max(allpts[:, 0].max(), tipb[0])), 4)]
     half_w = round(float(np.abs(allpts[:, 1]).max()), 4)
     print("footprint x", foot_x, "half width", half_w)

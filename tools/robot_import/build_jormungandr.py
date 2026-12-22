@@ -97,6 +97,7 @@ GREEN = (0.27, 0.48, 0.40)            # the STEP's green (uprights, pulley, fron
 COLOUR_OVERRIDE = {"S-J-C-001": BLACK, "S-J-C-002": BLACK, "Left Chassis Wall": BLACK,     # photo: black uprights / wall
                    "S-J-C-006": GREEN, "Left Guard": GREEN, "Right Guard": GREEN,          # photo: green wheel guards
                    "S-J-W-001": (0.42, 0.27, 0.16)}                                        # photo: rust-brown blade
+FLIP_CLEATS = ("rl",)       # drawn front-to-back in the CAD (as Benny rr, Beater fl + rr): the hooked teeth must face rear
 TEAM_MARKERS_CAD = [(-35.0, 25.0, 55.0), (-35.0, 105.0, 55.0)]      # on the top plate, right of the weapon motor
 
 
@@ -252,6 +253,10 @@ def main(src):
             wc[k] = ure["mesh"].bounds.mean(0)
             ur[k] = float(radial(ure["mesh"], wc[k][1:]).max())
             wr[k] = float(radial(cl["mesh"], wc[k][1:]).max())          # cleat tips
+    for p in parts:                                             # mirror front-to-back about the axle (CAD y = forward)
+        if p["group"] in FLIP_CLEATS and pid_is(p, "S-J-D-006"):
+            v = p["mesh"].vertices.copy(); v[:, 1] = 2 * wc[p["group"]][1] - v[:, 1]
+            p["mesh"] = trimesh.Trimesh(v, p["mesh"].faces[:, ::-1].copy(), process=False)
     # front tread: scale the (old) CAD urethane to FRONT_R_MM about its axle
     sc_f = FRONT_R_MM / CAD_FRONT_R_MM
     for p in parts:

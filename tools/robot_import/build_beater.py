@@ -103,7 +103,7 @@ COLOUR_OVERRIDE = {"Flywheel Support Disk": "metal", "Flywheel Pulley Rod": "met
                    "Cleat:": "metal", "Standoff": "metal"}
 FLIP_CLEATS = ("fl", "rr")      # cleat plates drawn front-to-back in the CAD (hooked teeth must face rear)
 MIRROR_CHASSIS = ("Drive Motor Protector", "Standoff Screw 0.25-20")   # drawn on one side only
-TEAM_MARKERS_CAD = [(55.0, 75.0, 97.5), (-55.0, 75.0, 97.5)]      # on the electronics cover
+TEAM_MARKERS_CAD = [(55.0, 55.0), (-55.0, 55.0)]      # (x, y) on the sloped electronics cover; height and tilt from its mesh
 
 
 def colour_name(rgb):
@@ -461,6 +461,26 @@ def main(src):
         save_hull(F(P[sel]), f"col_blade{j:02d}", "weapon", axle_b)
     tip_r = float(rad.max()) * 1e-3
 
+    # ---------------------------------------------------------------- team markers: flat on the cover's sloped top
+    def on_cover(x, y):
+        """[x, y, z, normal] (body frame) of a disc lying on the electronics cover at CAD (x, y)."""
+        X, Y, _ = F(np.array([x, y, 0.0]))
+        best = None
+        for p in find("Electronics Cover"):
+            T = F(p["mesh"].vertices)[p["mesh"].faces]
+            a, e1, e2 = T[:, 0], T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]
+            den = e1[:, 0] * e2[:, 1] - e2[:, 0] * e1[:, 1]
+            ok = np.abs(den) > 1e-14
+            den = np.where(ok, den, 1.0)
+            u = ((X - a[:, 0]) * e2[:, 1] - e2[:, 0] * (Y - a[:, 1])) / den
+            w = (e1[:, 0] * (Y - a[:, 1]) - (X - a[:, 0]) * e1[:, 1]) / den
+            for i in np.nonzero(ok & (u >= 0) & (w >= 0) & (u + w <= 1))[0]:
+                z = a[i, 2] + u[i] * e1[i, 2] + w[i] * e2[i, 2]
+                if best is None or z > best[0]:
+                    n = np.cross(e1[i], e2[i]); best = (z, n / np.linalg.norm(n) * np.sign(n[2]))
+        assert best is not None, f"no cover under the team marker at CAD {x, y}"
+        return [*(np.array([X, Y, best[0]]) + 0.001 * best[1]).round(4).tolist(), *best[1].round(4).tolist()]
+
     # ---------------------------------------------------------------- spec
     body_pts = F(np.vstack([p["mesh"].vertices for p in parts if p["group"] == "chassis"]))
     front_x = max(float(body_pts[:, 0].max()), float(axle_b[0] + tip_r))
@@ -470,7 +490,7 @@ def main(src):
         "class": "12lb",
         "mesh_dir": "../../meshes/beater",
         "visual_parts": body_vis,
-        "team_markers": [F(np.array(p)).round(4).tolist() for p in TEAM_MARKERS_CAD],
+        "team_markers": [on_cover(*p) for p in TEAM_MARKERS_CAD],
         "team_marker_r": 0.012,
         "collision": {"body_hulls": hulls["body"], "wedge_hulls": hulls["wedge"], "body_boxes": []},
         "footprint": {"x": [round(float(body_pts[:, 0].min()), 4), round(front_x, 4)],

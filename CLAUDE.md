@@ -118,6 +118,7 @@ tools/
   robot_import/build_nardo.py      CAD STEP -> Nardo fork config (walker treads, 4-bar lifter, feet; rebuilds the side walls, moves the battery)
   robot_import/build_jormungandr.py CAD STEP -> Jörmungandr fork config (drops stray hammersaw plates/mold/duplicate uprights; BOM + guessed electronics masses)
   robot_import/build_mech_tyson.py CAD STEP -> Mech Tyson (drops the stacked billet copy; BOM motors + guessed materials/electronics)
+  robot_import/split_hulls.py      cuts a single hull of a concave plate into slabs (Bink rails; Bink has no build script)
   robot_import/build_mommy.py      CAD STEP -> Mommy Issues (arm weapon, floor sliders, paint by face normal from the render)
   floor_reconstruction/            homography/clean/render helpers used to make the floors
   make_floor.py                    procedural fallback floor
@@ -196,7 +197,7 @@ INSTALL.md, README.md, requirements*.txt
     wherever they drive), so sliding keeps most of the grip.
   - Cleat plates (Ti, 20 teeth in claw pairs: hooked + slender) are nearly bidirectional, so no
     forward/reverse asymmetry is modelled. Aaron: the hooked side faces the same way on every
-    wheel, rearward at the contact patch. The CAD had Benny rr and Beater fl + rr flipped; the
+    wheel, rearward at the contact patch. The CAD had Benny rr, Beater fl + rr and Jörmungandr rl flipped; the
     build scripts mirror them (`FLIP_CLEATS`).
   - Big drifts at speed are real physics (turn radius v²/(μg) ≈ 12 ft at 20 ft/s). Aaron watched
     Benny film: at that speed it really is slippery; the team drives slow on purpose.
@@ -205,10 +206,11 @@ INSTALL.md, README.md, requirements*.txt
     `mesh_dir`, and either `visual_mesh` (one mesh, drawn in the slot colour: ours grey, theirs
     blue) or `visual_parts` (`[{mesh, rgba}]`, the robot's real paint). Wheels and the weapon take
     `mesh` or `visual_parts` the same way.
-  - `team_markers`: body-frame positions of small discs, red for ours and blue for theirs. Painted
+  - `team_markers`: body-frame positions of small discs (`[x, y, z]`, or `[x, y, z, nx, ny, nz]` to lie on a slope),
+    red for ours and blue for theirs. Painted
     robots need these, because two identical painted robots are otherwise indistinguishable in 3D.
   - `collision`: `body_hulls`, `wedge_hulls`, `body_boxes`.
-  - `footprint`: `x[min,max]`, `half_width`.
+  - `footprint`: `x[min,max]`, `half_width` in the driving pose (lifters stowed): its centre is the point the camera reports.
   - Mass: `mass_lb`, `chassis_com_cad` (body frame, metres), `chassis_inertia_full` with
     `chassis_mass_nominal` (preferred; scaled with the mass slider), or the `chassis_inertia_box`
     fallback, plus `extra_masses`.
@@ -995,3 +997,10 @@ INSTALL.md, README.md, requirements*.txt
   Open: front wheel radius (22.6 mm assumed), battery/ESC position, tire μ; no PN profile yet.
 - Later (Dec 6 2026): Mech Tyson imported (`mech_tyson`, 3 lb Team 5 vertical spinner; section 6). Loads in the panel (2D/3D) and runs headless
   both ways. Uncommitted at the time of writing. Waiting on Aaron's playtest and the team's answers (weight, battery, gearing, wedge height).
+- Later (Dec 21 2026): model audit of every robot (renders, hull vs mesh gaps, weapon hook and cleat direction, STEP rebuilds vs committed files).
+  Weapons, CAD frames and masses were right. Fixed: Beater's team markers floated 35 mm above the lid and Mech Tyson's 5.5 mm; Jörmungandr's rl cleat was mirrored;
+  Nardo's footprint used the raised lifter (camera point 33 mm too far forward) and its starboard rear shaft lacked the driven pulley + collar
+  (port-only in the CAD; now 15.67 lb, no "unaccounted" lump); Bink's rails and Apollo's uprights were single convex hulls that filled up to
+  30-46 mm of air, now 8 slabs each. The Apollo STL isn't on the Mac, so its slabs were cut from the visual mesh and the matching
+  `build_apollo.py` edit is untested. Still open: Bink's visual mesh is visibly over-decimated (needs the PBK kit STEP); Bink's plow is one hull
+  that also fills the notch in front of the weapon; `col_top` on Apollo and Nardo spans the weapon slot.

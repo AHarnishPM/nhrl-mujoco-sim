@@ -351,7 +351,10 @@ def main(stl):
         slabs(i, 2, [-6.4, -4.0, -1.6, 0.6, 2.11], f"col_guard_{side}", "body")
     for i, side in zip(OUTER_GUARDS, ("l", "r")):
         slabs(i, 2, [-6.72, -4.2, -1.6, 1.05], f"col_outer_{side}", "body")
-    for i, nm in ((UPRIGHTS[0], "col_upright_l"), (UPRIGHTS[1], "col_upright_r"), (TOP_PLATE, "col_top"),
+    for i, side in zip(UPRIGHTS, ("l", "r")):        # slabs: one hull would fill the air behind and under the slanted strut
+        z = comps[i].vertices[:, 2]
+        slabs(i, 2, np.linspace(z.min(), z.max(), 9), f"col_upright_{side}", "body", overlap=0.04)
+    for i, nm in ((TOP_PLATE, "col_top"),
                   (GUARD_TOP, "col_guardtop"), (FORK_ADAPTERS[0], "col_adapter_l"), (FORK_ADAPTERS[1], "col_adapter_r")):
         save_hull(to_body(comps[nm if False else i].vertices), nm, "body")
     for i, nm in zip(SHORT_FORKS, ("col_sfork_a", "col_sfork_b", "col_sfork_c", "col_sfork_d")):

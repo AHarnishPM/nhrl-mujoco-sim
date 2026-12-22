@@ -382,8 +382,10 @@ def main(src):
     # ---------------------------------------------------------------- spec
     body_pts = F(np.vstack([p["mesh"].vertices for p in chassis]))
     tip_r = tip_r_mm * 1e-3
-    tp_top = float(np.percentile(tp.vertices[:, 1], 70))     # plate top surface (the domes stick up higher)
-    markers = [F(np.array([x, tp_top + 0.6, z])).round(4).tolist() for x, _, z in TEAM_MARKERS_CAD]
+    up = tp.face_normals[:, 1] > 0.999                       # plate top surface: the level with the most upward-facing area
+    lv = np.round(tp.triangles_center[up, 1], 1)             # (the domes stick up higher; vertex percentiles land on them)
+    tp_top = float(max(np.unique(lv), key=lambda h: tp.area_faces[up][lv == h].sum()))
+    markers = [F(np.array([x, tp_top + 1.0, z])).round(4).tolist() for x, _, z in TEAM_MARKERS_CAD]
     wedge_b = F(wedge.vertices)
     spec = {
         "name": "Mech Tyson (CRC Team 5, 3 lb vertical spinner)",
